@@ -1,0 +1,7 @@
+.gradle/
+.kotlin/
+.serena/
+.android-build/
+local.properties
+build/
+*.apk

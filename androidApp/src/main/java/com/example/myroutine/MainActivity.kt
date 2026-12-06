@@ -36,6 +36,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.delay
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -55,7 +56,9 @@ private val card = Color(0xFF1D2124)
 private val muted = Color(0xFF747982)
 private val line = Color(0xFF2E3236)
 private val days = listOf("월", "화", "수", "목", "금", "토", "일")
-private val routineColors = listOf(0xFFEA5C40, 0xFF34B4E5, 0xFF35A995, 0xFFFFBD20, 0xFFDF82AE, 0xFF9278D9)
+private val routineColors = listOf(0xFFEA5C40, 0xFF34B4E5, 0xFF35A995, 0xFFFFBD20, 0xFFDF82AE, 0xFF9278D9,
+    0xFF9CDCCA, 0xFFB4C7FF, 0xFFF2B6D2, 0xFFB8D99B, 0xFFCFB8F2, 0xFF9DD9F4, 0xFFF5D38B, 0xFFA2DED4,
+    0xFFE6B4E8, 0xFFC7DCA3, 0xFFB9BDF5, 0xFFF1BFAC, 0xFF9BC6E5, 0xFFDFD494, 0xFFBDD2C4, 0xFFE6AFC0)
 private data class Routine(val id: String, val title: String, val dayMask: Int, val repeat: String = "daily", val start: String = LocalDate.now().toString(), val mode: String = "fixed", val choice: Int = 0, val color: Int = 0) {
     fun occursOn(date: LocalDate): Boolean {
         val first = LocalDate.parse(start)
@@ -68,7 +71,22 @@ private data class Routine(val id: String, val title: String, val dayMask: Int, 
         }
     }
 }
-private data class Todo(val id: String, val title: String, val date: String)
+internal data class Todo(
+    val id: String,
+    val title: String,
+    val date: String,
+    val memo: String = "",
+    val time: String = "",
+    val group: String = "",
+    val dateAssigned: Boolean = false,
+) {
+    val key get() = "todo:$id"
+
+    fun effectiveDate(today: LocalDate, checked: Boolean): LocalDate {
+        val scheduled = LocalDate.parse(date)
+        return if (checked) scheduled else maxOf(scheduled, today)
+    }
+}
 
 class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("routines", MODE_PRIVATE) }
@@ -86,7 +104,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = accent, background = paper, surface = card)) {
                 var tab by remember { mutableIntStateOf(0) }
-                Column(Modifier.fillMaxSize().background(if (tab == 3) card else paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
+                Column(Modifier.fillMaxSize().background(if (tab == 3) card else paper).statusBarsPadding().displayCutoutPadding().navigationBarsPadding()) {
                     Box(Modifier.weight(1f)) {
                         when (tab) {
                             0 -> RoutineScreen { tab = 1 }
@@ -96,8 +114,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     BackHandler(tab != 0) { tab = 0 }
-                    Row(Modifier.fillMaxWidth().height(60.dp).background(card), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
-                        listOf(0 to "홈", 2 to "타임라인", 3 to "내정보").forEach { (index, label) ->
+                    Row(Modifier.fillMaxWidth().height(62.dp).background(card), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+                        listOf(0 to "홈", 1 to "추천루틴", 2 to "타임라인", 3 to "내정보").forEach { (index, label) ->
                             Column(Modifier.weight(1f).clickable { tab = index }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 TabIcon(index, if (tab == index) accent else muted)
                                 Text(label, color = if (tab == index) accent else Color.Gray, fontSize = 12.sp)
@@ -121,7 +139,7 @@ class MainActivity : ComponentActivity() {
             val tasks = JSONArray(prefs.getString("todos", "[]"))
             repeat(tasks.length()) { i ->
                 val row = tasks.getJSONObject(i)
-                todos.add(Todo(row.getString("id"), row.getString("title"), row.getString("date")))
+                todos.add(Todo(row.getString("id"), row.getString("title"), row.getString("date"), row.optString("memo"), row.optString("time"), row.optString("group"), row.optBoolean("dateAssigned")))
             }
         }
     }
@@ -132,7 +150,7 @@ class MainActivity : ComponentActivity() {
         val checks = JSONArray()
         completed.forEach { checks.put(it) }
         val tasks = JSONArray()
-        todos.forEach { tasks.put(JSONObject().put("id", it.id).put("title", it.title).put("date", it.date)) }
+        todos.forEach { tasks.put(JSONObject().put("id", it.id).put("title", it.title).put("date", it.date).put("memo", it.memo).put("time", it.time).put("group", it.group).put("dateAssigned", it.dateAssigned)) }
         prefs.edit().putString("items", rows.toString()).putString("checks", checks.toString()).putString("todos", tasks.toString()).apply()
         val manager = AppWidgetManager.getInstance(this)
         val ids = manager.getAppWidgetIds(ComponentName(this, RoutineWidget::class.java))
@@ -141,14 +159,25 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun RoutineScreen(openSuggestions: () -> Unit) {
-        val today = LocalDate.now()
+        var today by remember { mutableStateOf(LocalDate.now()) }
         var selectedDate by remember { mutableStateOf(today) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                val current = LocalDate.now()
+                if (current != today) {
+                    if (selectedDate == today) selectedDate = current
+                    today = current
+                }
+                delay(1000)
+            }
+        }
         val flexible = routines.filter { it.repeat != "daily" && it.mode == "any" && it.occursOn(selectedDate) }
         val shown = routines.filter { it !in flexible && it.occursOn(selectedDate) }
             .sortedBy { "${it.id}:$selectedDate" in completed }
         val done = shown.count { "${it.id}:$selectedDate" in completed }
-        val dayTodos = todos.filter { it.date == selectedDate.toString() || (selectedDate == today && it.date < today.toString() && "todo:${it.id}" !in completed) }
+        val dayTodos = todos.filter { it.effectiveDate(today, it.key in completed) == selectedDate }
         val doneTodos = dayTodos.count { "todo:${it.id}" in completed }
+        var detailId by remember { mutableStateOf<String?>(null) }
         var addingTodo by remember { mutableStateOf(intent?.getBooleanExtra("add_todo", false) == true) }
         val todoFocus = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
@@ -159,7 +188,7 @@ class MainActivity : ComponentActivity() {
 
         Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(paper).verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${selectedDate.year}년 ${selectedDate.monthValue}월 ⌄", Modifier.weight(1f).clickable {
                     DatePickerDialog(this@MainActivity, { _, year, month, day -> selectedDate = LocalDate.of(year, month + 1, day) }, selectedDate.year, selectedDate.monthValue - 1, selectedDate.dayOfMonth).show()
                 }, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = ink)
@@ -175,8 +204,9 @@ class MainActivity : ComponentActivity() {
                 days.forEachIndexed { index, label ->
                     val date = selectedDate.with(java.time.DayOfWeek.MONDAY).plusDays(index.toLong())
                     val selected = date == selectedDate
-                    val entries = routines.filter { it.occursOn(date) && it.mode != "any" }
-                    val progress = if (entries.isEmpty()) 0f else entries.count { "${it.id}:$date" in completed }.toFloat() / entries.size
+                    val routineKeys = routines.filter { it.occursOn(date) && (it.mode != "any" || date == today) }.map { it.completionKey(date) }
+                    val keys = routineKeys + todos.filter { it.effectiveDate(today, it.key in completed) == date }.map { it.key }
+                    val progress = if (keys.isEmpty()) 0f else keys.count { it in completed }.toFloat() / keys.size
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(if (selected) accent else paper).clickable { selectedDate = date }.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(label, color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(5.dp))
@@ -185,15 +215,19 @@ class MainActivity : ComponentActivity() {
                                 val stroke = Stroke(3.5.dp.toPx(), cap = StrokeCap.Round)
                                 val inset = Offset(stroke.width / 2, stroke.width / 2)
                                 val bounds = Size(size.width - stroke.width, size.height - stroke.width)
-                                drawArc(if (selected) Color.White.copy(alpha = .2f) else card, -90f, 360f, false, inset, bounds, style = stroke)
-                                if (progress > 0f) drawArc(if (selected) Color.White else accent, -90f, progress * 360f, false, inset, bounds, style = stroke)
+                                if (selected || date <= today) drawCircle(if (selected) Color.White.copy(alpha = .20f) else card, radius = bounds.minDimension / 2, style = stroke)
+                                if (date <= today && progress >= 1f) {
+                                    drawCircle(if (selected) Color(0xFFFFC4A4) else accent, radius = bounds.minDimension / 2, style = stroke)
+                                } else if (date <= today && progress > 0f) {
+                                    drawArc(if (selected) Color(0xFFFFC4A4) else accent, -90f, progress * 360f, false, inset, bounds, style = stroke)
+                                }
                             }
                             Text(date.dayOfMonth.toString(), color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(17.dp))
             var expanded by remember { mutableStateOf(true) }
             var filter by remember { mutableIntStateOf(0) }
             val dateLabel = if (selectedDate == today) "오늘의" else "${selectedDate.monthValue}월 ${selectedDate.dayOfMonth}일"
@@ -203,12 +237,12 @@ class MainActivity : ComponentActivity() {
                     ChecklistRow("+ 할 일 추가", false, muted, { todoTitle = ""; addingTodo = true })
                     dayTodos.forEach { todo ->
                         HorizontalDivider(color = line)
-                        val key = "todo:${todo.id}"
-                        ChecklistRow(todo.title, key in completed, accent, { toggle(key) }, "삭제") {
-                            todos.remove(todo)
-                            completed.remove(key)
-                            save()
-                        }
+                        ChecklistRow(todo.title, todo.key in completed, accent, {
+                            if (todo.key !in completed && todo.date != selectedDate.toString()) {
+                                replaceTodo(todo.copy(date = selectedDate.toString()), persist = false)
+                            }
+                            toggle(todo.key)
+                        }, "할 일 상세", todo.time) { detailId = todo.id }
                     }
                 }
             }
@@ -229,7 +263,7 @@ class MainActivity : ComponentActivity() {
                     StatusPill(label, filter == index) { filter = index }
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(17.dp))
             val matchesFilter: (String) -> Boolean = { key -> filter == 0 || ((key in completed) == (filter == 2)) }
             val visibleFlexible = flexibleKeys.filterValues(matchesFilter)
             if (visibleFlexible.isNotEmpty()) {
@@ -256,6 +290,25 @@ class MainActivity : ComponentActivity() {
         AddButton(Modifier.align(Alignment.BottomEnd)) { editing = null; editorOpen = true }
         }
 
+        todos.firstOrNull { it.id == detailId }?.let { todo ->
+            TodoDetailsSheet(
+                todo = todo,
+                today = today,
+                onDismiss = { detailId = null },
+                onChange = { replaceTodo(it) },
+                onMove = { date ->
+                    replaceTodo(todo.copy(date = date.toString(), dateAssigned = true))
+                    detailId = null
+                },
+                onDelete = {
+                    todos.remove(todo)
+                    completed.remove(todo.key)
+                    save()
+                    detailId = null
+                }
+            )
+        }
+
         if (addingTodo) AlertDialog(onDismissRequest = { addingTodo = false }, title = { Text("할 일 추가") }, text = {
             Column {
                 Text("${selectedDate.year}년 ${selectedDate.monthValue}월 ${selectedDate.dayOfMonth}일  📅", Modifier.clickable {
@@ -265,7 +318,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) { todoFocus.requestFocus(); keyboard?.show() }
             }
         }, confirmButton = { TextButton(enabled = todoTitle.isNotBlank(), onClick = {
-            todos.add(Todo(UUID.randomUUID().toString(), todoTitle.trim(), selectedDate.toString())); save(); addingTodo = false
+            todos.add(Todo(UUID.randomUUID().toString(), todoTitle.trim(), selectedDate.toString(), dateAssigned = selectedDate != today)); save(); addingTodo = false
         }) { Text("저장") } }, dismissButton = { TextButton(onClick = { addingTodo = false }) { Text("취소") } })
 
         if (editorOpen) {
@@ -275,7 +328,7 @@ class MainActivity : ComponentActivity() {
             var startDate by remember(editing, editorOpen) { mutableStateOf(editing?.start ?: selectedDate.toString()) }
             var mode by remember(editing, editorOpen) { mutableStateOf(editing?.mode ?: "fixed") }
             var choice by remember(editing, editorOpen) { mutableIntStateOf(editing?.choice ?: 0) }
-            var color by remember(editing, editorOpen) { mutableIntStateOf(editing?.color ?: 0) }
+            var color by remember(editing, editorOpen) { mutableIntStateOf(editing?.color ?: nextRoutineColor()) }
             Dialog(onDismissRequest = { editorOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
                 Column(Modifier.fillMaxSize().background(card).verticalScroll(rememberScrollState()).padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -285,7 +338,7 @@ class MainActivity : ComponentActivity() {
                     Spacer(Modifier.height(48.dp))
                     Text("루틴 *", color = ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), placeholder = { Text("책 읽기, 5km 러닝 등") }, singleLine = true)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { routineColors.forEachIndexed { index, value ->
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { routineColors.forEachIndexed { index, value ->
                         Box(Modifier.size(34.dp).background(Color(value.toInt()), RoundedCornerShape(50)).clickable { color = index }.border(if (color == index) 3.dp else 0.dp, ink, RoundedCornerShape(50)))
                     } }
                     Spacer(Modifier.height(42.dp))
@@ -462,7 +515,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }, confirmButton = { TextButton(enabled = title.isNotBlank() && mask != 0, onClick = {
-            routines.add(Routine(UUID.randomUUID().toString(), title.trim(), mask)); save(); title = ""; editing = false
+            routines.add(Routine(UUID.randomUUID().toString(), title.trim(), mask, repeat = "weekly", color = nextRoutineColor())); save(); title = ""; editing = false
         }) { Text("저장") } }, dismissButton = { TextButton(onClick = { editing = false }) { Text("취소") } })
     }
 
@@ -508,6 +561,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun nextRoutineColor(): Int {
+        val counts = routines.groupingBy { it.color }.eachCount()
+        val pastels = 6..routineColors.lastIndex
+        val leastUsed = pastels.minOf { counts[it] ?: 0 }
+        return pastels.filter { (counts[it] ?: 0) == leastUsed }.random()
+    }
+
+    private fun replaceTodo(todo: Todo, persist: Boolean = true) {
+        val index = todos.indexOfFirst { it.id == todo.id }
+        if (index >= 0) {
+            todos[index] = todo
+            if (persist) save()
+        }
+    }
+
+    private fun Routine.completionKey(date: LocalDate): String {
+        val period = if (mode != "any") date else when (repeat) {
+            "weekly" -> date.with(java.time.DayOfWeek.MONDAY)
+            "monthly" -> date.withDayOfMonth(1)
+            "yearly" -> date.withDayOfYear(1)
+            else -> date
+        }
+        return "$id:$period"
+    }
+
     private val Routine.tint: Color get() = Color(routineColors[color.coerceIn(routineColors.indices)])
 
     private fun toggle(key: String) {
@@ -543,12 +621,12 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun ChecklistRow(title: String, checked: Boolean, tint: Color, onClick: () -> Unit, action: String? = null, onAction: () -> Unit = {}) {
-        var menu by remember { mutableStateOf(false) }
+    private fun ChecklistRow(title: String, checked: Boolean, tint: Color, onClick: () -> Unit, action: String? = null, time: String = "", onAction: () -> Unit = {}) {
+
         val rowAction = if (action == null) Modifier.clickable(onClick = onClick)
             else Modifier.toggleable(checked, role = Role.Checkbox, onValueChange = { onClick() })
-        Row(Modifier.fillMaxWidth().heightIn(min = 41.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = 41.dp).then(rowAction), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).heightIn(min = 44.dp).then(rowAction), verticalAlignment = Alignment.CenterVertically) {
                 Canvas(Modifier.size(22.dp)) {
                     if (checked) {
                         drawCircle(tint)
@@ -563,11 +641,12 @@ class MainActivity : ComponentActivity() {
                     fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     textDecoration = if (checked) TextDecoration.LineThrough else TextDecoration.None)
             }
+            if (time.isNotEmpty()) Text(time, color = muted, fontSize = 11.sp)
             if (action != null) {
-                Box {
-                    Text("⋮", Modifier.clickable { menu = true }.padding(horizontal = 8.dp, vertical = 6.dp), color = muted, fontSize = 20.sp)
-                    DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text(action) }, onClick = { menu = false; onAction() })
+                Box(Modifier.size(44.dp).semantics { contentDescription = action }.clickable(role = Role.Button, onClick = onAction),
+                    contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.size(16.dp)) {
+                        for (fraction in listOf(.2f, .5f, .8f)) drawCircle(muted, 1.5.dp.toPx(), Offset(center.x, size.height * fraction))
                     }
                 }
             }
@@ -576,7 +655,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun AddButton(modifier: Modifier, onClick: () -> Unit) {
-        Surface(onClick = onClick, modifier = modifier.padding(17.dp).size(52.dp),
+        Surface(onClick = onClick, modifier = modifier.padding(end = 18.dp, bottom = 17.dp).size(54.dp),
             color = Color.White, shape = RoundedCornerShape(21.dp), shadowElevation = 4.dp) {
             Box(contentAlignment = Alignment.Center) {
                 Canvas(Modifier.size(23.dp).semantics { contentDescription = "루틴 추가" }) {
@@ -596,15 +675,16 @@ class MainActivity : ComponentActivity() {
                 0 -> drawPath(Path().apply {
                     moveTo(unit * .5f, 0f)
                     lineTo(unit * .91f, unit * .34f)
-                    quadraticBezierTo(unit * .97f, unit * .40f, unit * .97f, unit * .53f)
+                    quadraticTo(unit * .97f, unit * .40f, unit * .97f, unit * .53f)
                     lineTo(unit * .97f, unit * .82f)
-                    quadraticBezierTo(unit * .97f, unit * .98f, unit * .81f, unit * .98f)
+                    quadraticTo(unit * .97f, unit * .98f, unit * .81f, unit * .98f)
                     lineTo(unit * .19f, unit * .98f)
-                    quadraticBezierTo(unit * .03f, unit * .98f, unit * .03f, unit * .82f)
+                    quadraticTo(unit * .03f, unit * .98f, unit * .03f, unit * .82f)
                     lineTo(unit * .03f, unit * .53f)
-                    quadraticBezierTo(unit * .03f, unit * .40f, unit * .09f, unit * .34f)
+                    quadraticTo(unit * .03f, unit * .40f, unit * .09f, unit * .34f)
                     close()
                 }, color)
+                1 -> { drawCircle(color, unit * .32f); drawLine(card, Offset(unit * .3f, center.y), Offset(unit * .7f, center.y), unit * .07f, StrokeCap.Round) }
                 2 -> {
                     drawRoundRect(color, cornerRadius = androidx.compose.ui.geometry.CornerRadius(unit * .23f))
                     listOf(.28f, .48f, .68f).forEachIndexed { position, y ->

@@ -10,4 +10,4 @@ Craft Anything으로 만든 Android 루틴 관리 앱입니다. 루틴을 추가
 2. 다운로드한 파일을 열고 **설치**를 누릅니다.
 3. 설치가 차단되면 Android 설정에서 APK를 여는 브라우저나 파일 앱에 **알 수 없는 앱 설치**를 허용한 뒤 다시 엽니다.
 
-공개 APK는 1.0.0 (versionCode 1)입니다. main 소스의 1.0.1 (versionCode 2)은 검증용 빌드이며 GitHub Releases에 게시되면 다운로드 링크를 갱신합니다.
+공개 APK는 1.0.0 (versionCode 1)입니다. main 소스의 1.1.0 (versionCode 3)은 검증용 빌드이며 GitHub Releases에 게시되면 다운로드 링크를 갱신합니다.

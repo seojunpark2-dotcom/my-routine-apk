@@ -9,6 +9,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.material3.*
@@ -107,15 +109,15 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.fillMaxSize().background(if (tab == 3) card else paper).statusBarsPadding().displayCutoutPadding().navigationBarsPadding()) {
                     Box(Modifier.weight(1f)) {
                         when (tab) {
-                            0 -> RoutineScreen { tab = 1 }
-                            1 -> SuggestionScreen()
+                            0 -> RoutineScreen()
+                            1 -> TodoListScreen()
                             2 -> TimelineScreen { tab = 1 }
                             else -> ProfileScreen()
                         }
                     }
                     BackHandler(tab != 0) { tab = 0 }
                     Row(Modifier.fillMaxWidth().height(62.dp).background(card), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
-                        listOf(0 to "홈", 1 to "추천루틴", 2 to "타임라인", 3 to "내정보").forEach { (index, label) ->
+                        listOf(0 to "홈", 1 to "할일목록", 2 to "타임라인", 3 to "내정보").forEach { (index, label) ->
                             Column(Modifier.weight(1f).clickable { tab = index }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 TabIcon(index, if (tab == index) accent else muted)
                                 Text(label, color = if (tab == index) accent else Color.Gray, fontSize = 12.sp)
@@ -158,7 +160,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun RoutineScreen(openSuggestions: () -> Unit) {
+    private fun RoutineScreen() {
         var today by remember { mutableStateOf(LocalDate.now()) }
         var selectedDate by remember { mutableStateOf(today) }
         LaunchedEffect(Unit) {
@@ -178,6 +180,7 @@ class MainActivity : ComponentActivity() {
         val dayTodos = todos.filter { it.effectiveDate(today, it.key in completed) == selectedDate }
         val doneTodos = dayTodos.count { "todo:${it.id}" in completed }
         var detailId by remember { mutableStateOf<String?>(null) }
+        var calendarDate by remember { mutableStateOf<LocalDate?>(null) }
         var addingTodo by remember { mutableStateOf(intent?.getBooleanExtra("add_todo", false) == true) }
         val todoFocus = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
@@ -189,10 +192,11 @@ class MainActivity : ComponentActivity() {
         Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(paper).verticalScroll(rememberScrollState()).padding(16.dp)) {
             Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${selectedDate.year}년 ${selectedDate.monthValue}월 ⌄", Modifier.weight(1f).clickable {
-                    DatePickerDialog(this@MainActivity, { _, year, month, day -> selectedDate = LocalDate.of(year, month + 1, day) }, selectedDate.year, selectedDate.monthValue - 1, selectedDate.dayOfMonth).show()
-                }, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = ink)
-                Text("♧", Modifier.clickable(onClick = openSuggestions).padding(6.dp), fontSize = 24.sp, color = ink)
+                Row(Modifier.clickable(role = Role.Button) { calendarDate = selectedDate }.heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${selectedDate.year}년 ${selectedDate.monthValue}월", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = ink)
+                    Chevron(ink)
+                }
             }
             Row(Modifier.fillMaxWidth().pointerInput(selectedDate) {
                 var drag = 0f
@@ -204,10 +208,8 @@ class MainActivity : ComponentActivity() {
                 days.forEachIndexed { index, label ->
                     val date = selectedDate.with(java.time.DayOfWeek.MONDAY).plusDays(index.toLong())
                     val selected = date == selectedDate
-                    val routineKeys = routines.filter { it.occursOn(date) && (it.mode != "any" || date == today) }.map { it.completionKey(date) }
-                    val keys = routineKeys + todos.filter { it.effectiveDate(today, it.key in completed) == date }.map { it.key }
-                    val progress = if (keys.isEmpty()) 0f else keys.count { it in completed }.toFloat() / keys.size
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(if (selected) accent else paper).clickable { selectedDate = date }.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val progress = dayProgress(date, today)
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(if (selected) accent else paper).clickable { calendarDate = date }.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(label, color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(5.dp))
                         Box(Modifier.widthIn(max = 40.dp).fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
@@ -232,7 +234,7 @@ class MainActivity : ComponentActivity() {
             var filter by remember { mutableIntStateOf(0) }
             val dateLabel = if (selectedDate == today) "오늘의" else "${selectedDate.monthValue}월 ${selectedDate.dayOfMonth}일"
             SectionCard {
-                SectionTitle("✅ $dateLabel 할 일", "$doneTodos/${dayTodos.size}", if (expanded) "⌃" else "⌄") { expanded = !expanded }
+                SectionTitle("✅ $dateLabel 할 일", "$doneTodos/${dayTodos.size}", expanded) { expanded = !expanded }
                 if (expanded) {
                     ChecklistRow("+ 할 일 추가", false, muted, { todoTitle = ""; addingTodo = true })
                     dayTodos.forEach { todo ->
@@ -290,24 +292,13 @@ class MainActivity : ComponentActivity() {
         AddButton(Modifier.align(Alignment.BottomEnd)) { editing = null; editorOpen = true }
         }
 
-        todos.firstOrNull { it.id == detailId }?.let { todo ->
-            TodoDetailsSheet(
-                todo = todo,
-                today = today,
-                onDismiss = { detailId = null },
-                onChange = { replaceTodo(it) },
-                onMove = { date ->
-                    replaceTodo(todo.copy(date = date.toString(), dateAssigned = true))
-                    detailId = null
-                },
-                onDelete = {
-                    todos.remove(todo)
-                    completed.remove(todo.key)
-                    save()
-                    detailId = null
-                }
-            )
+        calendarDate?.let { date ->
+            TodoCalendarDialog(date, onDismiss = { calendarDate = null }, onConfirm = {
+                selectedDate = it
+                calendarDate = null
+            }, progress = { dayProgress(it, today) })
         }
+        TodoDetails(detailId, today) { detailId = null }
 
         if (addingTodo) AlertDialog(onDismissRequest = { addingTodo = false }, title = { Text("할 일 추가") }, text = {
             Column {
@@ -519,12 +510,73 @@ class MainActivity : ComponentActivity() {
         }) { Text("저장") } }, dismissButton = { TextButton(onClick = { editing = false }) { Text("취소") } })
     }
 
-    @Composable private fun SuggestionScreen() {
-        Column(Modifier.fillMaxSize().padding(20.dp)) {
-            Text("추천루틴", color = ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(26.dp))
-            Text("새로운 루틴을 시작해 보세요", color = Color.Gray)
+    private fun dayProgress(date: LocalDate, today: LocalDate): Float {
+        if (date > today) return 0f
+        val routineKeys = routines.filter { it.occursOn(date) && (it.mode != "any" || date == today) }
+            .map { it.completionKey(date) }
+        val keys = routineKeys + todos.filter { it.effectiveDate(today, it.key in completed) == date }.map { it.key }
+        return if (keys.isEmpty()) 0f else keys.count { it in completed }.toFloat() / keys.size
+    }
+
+    @Composable
+    private fun TodoDetails(detailId: String?, today: LocalDate, onDismiss: () -> Unit) {
+        todos.firstOrNull { it.id == detailId }?.let { todo ->
+            TodoDetailsSheet(
+                todo = todo,
+                today = today,
+                onDismiss = { onDismiss() },
+                onChange = { replaceTodo(it) },
+                onMove = { date ->
+                    replaceTodo(todo.copy(date = date.toString(), dateAssigned = true))
+                    onDismiss()
+                },
+                onDelete = {
+                    todos.remove(todo)
+                    completed.remove(todo.key)
+                    save()
+                    onDismiss()
+                }
+            )
         }
+
+    }
+
+    @Composable private fun TodoListScreen() {
+        var today by remember { mutableStateOf(LocalDate.now()) }
+        var detailId by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                today = LocalDate.now()
+                delay(1000)
+            }
+        }
+        val groups = todos.filterNot { it.key in completed }.groupBy { it.effectiveDate(today, false) }.toSortedMap()
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item { Text("할일목록", color = ink, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
+            if (groups.isEmpty()) item { Text("미완료 할 일이 없어요", color = Color.Gray) }
+            groups.forEach { (date, tasks) ->
+                item(key = date.toString()) {
+                    val day = "${date.monthValue}월 ${date.dayOfMonth}일 (${days[date.dayOfWeek.value - 1]})"
+                    Text(if (date == today) "오늘 · $day" else "${date.year}년 $day",
+                        color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
+                items(tasks, key = { it.id }) { todo ->
+                    SectionCard {
+                        ChecklistRow(todo.title, false, accent, {
+                            if (todo.date != date.toString()) {
+                                replaceTodo(todo.copy(date = date.toString()), persist = false)
+                            }
+                            toggle(todo.key)
+                        }, "할 일 상세", todo.time) { detailId = todo.id }
+                    }
+                }
+            }
+        }
+        TodoDetails(detailId, today) { detailId = null }
     }
 
     @Composable private fun ProfileScreen() {
@@ -601,14 +653,14 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun SectionTitle(title: String, count: String, glyph: String? = null, onClick: () -> Unit = {}) {
-        Row(Modifier.fillMaxWidth().then(if (glyph == null) Modifier else Modifier.clickable(onClick = onClick)).heightIn(min = 46.dp),
+    private fun SectionTitle(title: String, count: String, expanded: Boolean? = null, onClick: () -> Unit = {}) {
+        Row(Modifier.fillMaxWidth().then(if (expanded == null) Modifier else Modifier.clickable(onClick = onClick)).heightIn(min = 46.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Text(count, Modifier.padding(start = 6.dp), color = muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            if (glyph != null) {
+            if (expanded != null) {
                 Spacer(Modifier.weight(1f))
-                Text(glyph, color = ink, fontSize = 20.sp)
+                Chevron(ink, up = expanded)
             }
         }
     }
@@ -684,7 +736,17 @@ class MainActivity : ComponentActivity() {
                     quadraticTo(unit * .03f, unit * .40f, unit * .09f, unit * .34f)
                     close()
                 }, color)
-                1 -> { drawCircle(color, unit * .32f); drawLine(card, Offset(unit * .3f, center.y), Offset(unit * .7f, center.y), unit * .07f, StrokeCap.Round) }
+                1 -> {
+                    val stroke = 1.8.dp.toPx()
+                    for (y in listOf(.29f, .70f)) {
+                        drawPath(Path().apply {
+                            moveTo(unit * .09f, unit * y)
+                            lineTo(unit * .20f, unit * (y + .11f))
+                            lineTo(unit * .39f, unit * (y - .08f))
+                        }, color, style = Stroke(stroke, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                        drawLine(color, Offset(unit * .56f, unit * y), Offset(unit * .94f, unit * y), stroke, StrokeCap.Round)
+                    }
+                }
                 2 -> {
                     drawRoundRect(color, cornerRadius = androidx.compose.ui.geometry.CornerRadius(unit * .23f))
                     listOf(.28f, .48f, .68f).forEachIndexed { position, y ->

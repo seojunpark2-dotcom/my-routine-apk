@@ -1,7 +1,8 @@
 package com.example.myroutine
 
 import android.app.TimePickerDialog
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,9 +15,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -54,6 +64,7 @@ internal fun TodoDetailsSheet(
     var title by remember(todo.id) { mutableStateOf(todo.title) }
     var group by remember(todo.id) { mutableStateOf(todo.group) }
     val scheduled = LocalDate.parse(todo.date)
+    val isToday = scheduled <= today
     val hasAssignedDate = todo.dateAssigned || scheduled > today
     val showTime = {
         val time = runCatching { LocalTime.parse(todo.time) }.getOrDefault(LocalTime.now())
@@ -65,6 +76,7 @@ internal fun TodoDetailsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
+        modifier = Modifier.statusBarsPadding().fillMaxHeight(),
         containerColor = sheetBackground,
         contentColor = sheetText,
         shape = RoundedCornerShape(topStart = 23.dp, topEnd = 23.dp),
@@ -72,9 +84,11 @@ internal fun TodoDetailsSheet(
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("오늘의 할 일", Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = { onMove(today.plusDays(1)) }) {
-                    Text("내일로 미루기 →", color = orange, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(if (isToday) "오늘의 할 일" else "할 일 상세", Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                if (isToday) {
+                    TextButton(onClick = { onMove(today.plusDays(1)) }) {
+                        Text("내일로 미루기 →", color = orange, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
             HorizontalDivider(color = sheetBorder.copy(alpha = .55f))
@@ -121,7 +135,7 @@ internal fun TodoDetailsSheet(
 
     if (selectDate) TodoCalendarDialog(
         initial = maxOf(scheduled, today),
-        today = today,
+        earliest = today,
         onDismiss = { selectDate = false },
         onConfirm = { date -> selectDate = false; onMove(date) },
     )
@@ -163,28 +177,50 @@ private fun DetailRow(label: String, onClick: (() -> Unit)? = null, trailing: @C
 }
 
 @Composable
-private fun TodoCalendarDialog(initial: LocalDate, today: LocalDate, onDismiss: () -> Unit, onConfirm: (LocalDate) -> Unit) {
+internal fun TodoCalendarDialog(
+    initial: LocalDate,
+    onDismiss: () -> Unit,
+    onConfirm: (LocalDate) -> Unit,
+    earliest: LocalDate? = null,
+    progress: (LocalDate) -> Float = { 0f },
+) {
     var selected by remember { mutableStateOf(initial) }
     var month by remember { mutableStateOf(YearMonth.from(initial)) }
-    val startMonth = YearMonth.from(today)
+    var chooseMonth by remember { mutableStateOf(false) }
+    val startMonth = earliest?.let { YearMonth.from(it) }
+    val canGoBack = startMonth == null || month > startMonth
     val offset = month.atDay(1).dayOfWeek.value - 1
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(15.dp), color = sheetBackground, contentColor = sheetText) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Text("날짜 지정", Modifier.padding(start = 22.dp, top = 19.dp), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("날짜 선택", Modifier.padding(start = 22.dp, top = 19.dp), fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text("${selected.monthValue}월 ${selected.dayOfMonth}일 (${weekdays[selected.dayOfWeek.value - 1]})",
                     Modifier.padding(start = 22.dp, top = 21.dp, bottom = 15.dp), fontSize = 29.sp, fontWeight = FontWeight.Medium)
                 HorizontalDivider(color = sheetBorder.copy(alpha = .55f))
                 Column(Modifier.padding(horizontal = 13.dp)) {
                     Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { month = month.minusMonths(1) }, enabled = month > startMonth, modifier = Modifier.width(44.dp), contentPadding = PaddingValues(0.dp)) {
-                            Text("‹", fontSize = 26.sp, color = if (month > startMonth) sheetText else sheetBorder)
+                        TextButton(onClick = { month = month.minusMonths(1) }, enabled = canGoBack, modifier = Modifier.width(44.dp).semantics { contentDescription = "이전 달" }, contentPadding = PaddingValues(0.dp)) {
+                            Chevron(if (canGoBack) sheetText else sheetBorder, modifier = Modifier.rotate(90f))
                         }
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            Text("${month.year}년 ${month.monthValue}월", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            TextButton(onClick = { chooseMonth = true }) {
+                                Text("${month.year}년 ${month.monthValue}월", color = sheetText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.width(4.dp))
+                                Chevron(sheetText)
+                            }
+                            DropdownMenu(expanded = chooseMonth, onDismissRequest = { chooseMonth = false }) {
+                                (1..12).forEach { number ->
+                                    val target = month.withMonth(number)
+                                    DropdownMenuItem(
+                                        text = { Text("${number}월") },
+                                        enabled = startMonth == null || target >= startMonth,
+                                        onClick = { month = target; chooseMonth = false },
+                                    )
+                                }
+                            }
                         }
-                        TextButton(onClick = { month = month.plusMonths(1) }, modifier = Modifier.width(44.dp), contentPadding = PaddingValues(0.dp)) {
-                            Text("›", fontSize = 26.sp, color = sheetText)
+                        TextButton(onClick = { month = month.plusMonths(1) }, modifier = Modifier.width(44.dp).semantics { contentDescription = "다음 달" }, contentPadding = PaddingValues(0.dp)) {
+                            Chevron(sheetText, modifier = Modifier.rotate(-90f))
                         }
                     }
                     Row(Modifier.fillMaxWidth()) {
@@ -201,17 +237,21 @@ private fun TodoCalendarDialog(initial: LocalDate, today: LocalDate, onDismiss: 
                                 Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
                                     if (day in 1..month.lengthOfMonth()) {
                                         val date = month.atDay(day)
-                                        val active = date >= today
+                                        val active = earliest == null || date >= earliest
                                         val chosen = date == selected
+                                        val fraction = progress(date)
                                         Box(Modifier.fillMaxSize().padding(1.dp).clip(CircleShape)
-                                            .background(if (chosen) orange else Color.Transparent)
+                                            .then(if (chosen) Modifier.border(1.5.dp, orange, CircleShape) else Modifier)
                                             .selectable(chosen, enabled = active, role = Role.RadioButton) { selected = date },
                                             contentAlignment = Alignment.Center) {
-                                            Text(day.toString(), color = when {
-                                                chosen -> sheetBackground
-                                                active -> sheetText
-                                                else -> sheetBorder
-                                            }, fontSize = 14.sp)
+                                            if (fraction > 0f) Canvas(Modifier.fillMaxSize().padding(4.dp)) {
+                                                val stroke = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round)
+                                                val inset = Offset(stroke.width / 2, stroke.width / 2)
+                                                val bounds = Size(size.width - stroke.width, size.height - stroke.width)
+                                                if (fraction >= 1f) drawCircle(orange, radius = bounds.minDimension / 2, style = stroke)
+                                                else drawArc(orange, -90f, fraction * 360f, false, inset, bounds, style = stroke)
+                                            }
+                                            Text(day.toString(), color = if (active) sheetText else sheetBorder, fontSize = 14.sp)
                                         }
                                     }
                                 }
@@ -225,5 +265,19 @@ private fun TodoCalendarDialog(initial: LocalDate, today: LocalDate, onDismiss: 
                 }
             }
         }
+    }
+}
+
+
+@Composable
+internal fun Chevron(color: Color, modifier: Modifier = Modifier, up: Boolean = false) {
+    Canvas(modifier.size(16.dp)) {
+        val tip = if (up) .36f else .64f
+        val ends = 1f - tip
+        drawPath(Path().apply {
+            moveTo(size.width * .22f, size.height * ends)
+            lineTo(size.width * .50f, size.height * tip)
+            lineTo(size.width * .78f, size.height * ends)
+        }, color, style = Stroke(2.1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }

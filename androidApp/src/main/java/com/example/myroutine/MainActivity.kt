@@ -10,19 +10,20 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.material3.*
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -47,7 +49,9 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.DayOfWeek.MONDAY
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
@@ -58,6 +62,10 @@ private val card = Color(0xFF1D2124)
 private val muted = Color(0xFF747982)
 private val line = Color(0xFF2E3236)
 private val days = listOf("월", "화", "수", "목", "금", "토", "일")
+private val firstBrowseWeek = LocalDate.of(1, 1, 1)
+private val browseDayCount = ChronoUnit.DAYS.between(firstBrowseWeek, LocalDate.of(9999, 12, 31)).toInt() + 1
+
+private fun weekIndex(date: LocalDate): Int = ChronoUnit.WEEKS.between(firstBrowseWeek, date).toInt()
 private val routineColors = listOf(0xFFEA5C40, 0xFF34B4E5, 0xFF35A995, 0xFFFFBD20, 0xFFDF82AE, 0xFF9278D9,
     0xFF9CDCCA, 0xFFB4C7FF, 0xFFF2B6D2, 0xFFB8D99B, 0xFFCFB8F2, 0xFF9DD9F4, 0xFFF5D38B, 0xFFA2DED4,
     0xFFE6B4E8, 0xFFC7DCA3, 0xFFB9BDF5, 0xFFF1BFAC, 0xFF9BC6E5, 0xFFDFD494, 0xFFBDD2C4, 0xFFE6AFC0)
@@ -162,12 +170,28 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun RoutineScreen() {
         var today by remember { mutableStateOf(LocalDate.now()) }
-        var selectedDate by remember { mutableStateOf(today) }
+        var selectedDate by rememberSaveable { mutableStateOf(today) }
+        val weekScroll = rememberLazyListState(weekIndex(today) * days.size)
+        val screenScroll = rememberScrollState()
+        val scope = rememberCoroutineScope()
+        fun selectDate(date: LocalDate, revealWeek: Boolean = false) {
+            if (date < firstBrowseWeek || date.year > 9999) return
+            selectedDate = date
+            if (revealWeek) weekScroll.requestScrollToItem(weekIndex(date) * days.size)
+            scope.launch { screenScroll.scrollTo(0) }
+        }
         LaunchedEffect(Unit) {
             while (true) {
                 val current = LocalDate.now()
                 if (current != today) {
-                    if (selectedDate == today) selectedDate = current
+                    if (selectedDate == today) {
+                        selectedDate = current
+                        if (!weekScroll.isScrollInProgress &&
+                            weekScroll.firstVisibleItemIndex == weekIndex(today) * days.size &&
+                            weekScroll.firstVisibleItemScrollOffset == 0 &&
+                            weekIndex(current) != weekIndex(today)
+                        ) weekScroll.requestScrollToItem(weekIndex(current) * days.size)
+                    }
                     today = current
                 }
                 delay(1000)
@@ -190,7 +214,7 @@ class MainActivity : ComponentActivity() {
         var deleting by remember { mutableStateOf<Routine?>(null) }
 
         Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().background(paper).verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Column(Modifier.fillMaxSize().background(paper).verticalScroll(screenScroll).padding(16.dp)) {
             Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.clickable(role = Role.Button) { calendarDate = selectedDate }.heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -198,18 +222,15 @@ class MainActivity : ComponentActivity() {
                     Chevron(ink)
                 }
             }
-            Row(Modifier.fillMaxWidth().pointerInput(selectedDate) {
-                var drag = 0f
-                detectHorizontalDragGestures(onDragStart = { drag = 0f }, onHorizontalDrag = { _, amount -> drag += amount }, onDragEnd = {
-                    if (drag < -60f) selectedDate = selectedDate.plusWeeks(1)
-                    if (drag > 60f) selectedDate = selectedDate.minusWeeks(1)
-                })
-            }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                days.forEachIndexed { index, label ->
-                    val date = selectedDate.with(java.time.DayOfWeek.MONDAY).plusDays(index.toLong())
+            LazyRow(Modifier.fillMaxWidth(), state = weekScroll) {
+                items(browseDayCount) { index ->
+                    val date = firstBrowseWeek.plusDays(index.toLong())
+                    val label = days[index % days.size]
                     val selected = date == selectedDate
                     val progress = dayProgress(date, today)
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(if (selected) accent else paper).clickable { calendarDate = date }.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.fillParentMaxWidth(1f / days.size).padding(horizontal = 2.dp).clip(RoundedCornerShape(26.dp))
+                        .background(if (selected) accent else paper).clickable { selectDate(date) }
+                        .padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(label, color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(5.dp))
                         Box(Modifier.widthIn(max = 40.dp).fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
@@ -248,14 +269,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            val flexibleKeys = flexible.associateWith { habit ->
-                val date = when (habit.repeat) {
-                    "weekly" -> selectedDate.with(java.time.DayOfWeek.MONDAY)
-                    "monthly" -> selectedDate.withDayOfMonth(1)
-                    else -> selectedDate.withDayOfYear(1)
-                }
-                "${habit.id}:$date"
-            }
+            val flexibleKeys = flexible.associateWith { it.completionKey(selectedDate) }
             val total = shown.size + flexible.size
             val flexibleDone = flexibleKeys.values.count { it in completed }
             val totalDone = done + flexibleDone
@@ -273,7 +287,10 @@ class MainActivity : ComponentActivity() {
                     SectionTitle("🗓️ 꼭 오늘이 아니어도 돼요", "$flexibleDone/${flexible.size}")
                     visibleFlexible.entries.forEachIndexed { index, (habit, key) ->
                         if (index > 0) HorizontalDivider(color = line)
-                        ChecklistRow(habit.title, key in completed, habit.tint, { toggle(key) }, "수정") { editing = habit; editorOpen = true }
+                        val remainingDays = habit.remainingDays(selectedDate)
+                        val deadline = if (remainingDays == 0L) "D-Day" else "D-$remainingDays"
+                        ChecklistRow(habit.title, key in completed, habit.tint, { toggle(key) },
+                            "수정", deadline = deadline) { editing = habit; editorOpen = true }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -294,7 +311,7 @@ class MainActivity : ComponentActivity() {
 
         calendarDate?.let { date ->
             TodoCalendarDialog(date, onDismiss = { calendarDate = null }, onConfirm = {
-                selectedDate = it
+                selectDate(it, revealWeek = true)
                 calendarDate = null
             }, progress = { dayProgress(it, today) })
         }
@@ -303,7 +320,9 @@ class MainActivity : ComponentActivity() {
         if (addingTodo) AlertDialog(onDismissRequest = { addingTodo = false }, title = { Text("할 일 추가") }, text = {
             Column {
                 Text("${selectedDate.year}년 ${selectedDate.monthValue}월 ${selectedDate.dayOfMonth}일  📅", Modifier.clickable {
-                    DatePickerDialog(this@MainActivity, { _, year, month, day -> selectedDate = LocalDate.of(year, month + 1, day) }, selectedDate.year, selectedDate.monthValue - 1, selectedDate.dayOfMonth).show()
+                    DatePickerDialog(this@MainActivity, { _, year, month, day ->
+                        selectDate(LocalDate.of(year, month + 1, day), revealWeek = true)
+                    }, selectedDate.year, selectedDate.monthValue - 1, selectedDate.dayOfMonth).show()
                 })
                 OutlinedTextField(todoTitle, { todoTitle = it }, Modifier.focusRequester(todoFocus), label = { Text("할 일") }, singleLine = true)
                 LaunchedEffect(Unit) { todoFocus.requestFocus(); keyboard?.show() }
@@ -630,12 +649,21 @@ class MainActivity : ComponentActivity() {
 
     private fun Routine.completionKey(date: LocalDate): String {
         val period = if (mode != "any") date else when (repeat) {
-            "weekly" -> date.with(java.time.DayOfWeek.MONDAY)
+            "weekly" -> date.with(MONDAY)
             "monthly" -> date.withDayOfMonth(1)
             "yearly" -> date.withDayOfYear(1)
             else -> date
         }
         return "$id:$period"
+    }
+
+    private fun Routine.remainingDays(date: LocalDate): Long {
+        val end = when (repeat) {
+            "weekly" -> date.with(MONDAY).plusDays(6)
+            "monthly" -> date.withDayOfMonth(date.lengthOfMonth())
+            else -> date.withDayOfYear(date.lengthOfYear())
+        }
+        return ChronoUnit.DAYS.between(date, end)
     }
 
     private val Routine.tint: Color get() = Color(routineColors[color.coerceIn(routineColors.indices)])
@@ -673,7 +701,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun ChecklistRow(title: String, checked: Boolean, tint: Color, onClick: () -> Unit, action: String? = null, time: String = "", onAction: () -> Unit = {}) {
+    private fun ChecklistRow(title: String, checked: Boolean, tint: Color, onClick: () -> Unit, action: String? = null, time: String = "", deadline: String? = null, onAction: () -> Unit = {}) {
 
         val rowAction = if (action == null) Modifier.clickable(onClick = onClick)
             else Modifier.toggleable(checked, role = Role.Checkbox, onValueChange = { onClick() })
@@ -694,6 +722,11 @@ class MainActivity : ComponentActivity() {
                     textDecoration = if (checked) TextDecoration.LineThrough else TextDecoration.None)
             }
             if (time.isNotEmpty()) Text(time, color = muted, fontSize = 11.sp)
+            if (deadline != null) {
+                Text(deadline, Modifier.background(line, RoundedCornerShape(50))
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                    color = Color(0xFFA5AAB1), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
             if (action != null) {
                 Box(Modifier.size(44.dp).semantics { contentDescription = action }.clickable(role = Role.Button, onClick = onAction),
                     contentAlignment = Alignment.Center) {

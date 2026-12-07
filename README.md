@@ -4,7 +4,7 @@ Craft Anything으로 만든 Android 루틴 관리 앱입니다. 루틴을 추가
 
 ## APK 다운로드
 
-[나의 루틴 1.2.0 디버그 APK 다운로드](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.2.0-debug/my-routine-1.2.0.apk)
+[나의 루틴 1.3.0 APK 다운로드](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.3.0-debug/my-routine-1.3.0.apk)
 
 1. Android 휴대폰에서 위 링크를 눌러 APK를 다운로드합니다.
 2. 다운로드한 파일을 열고 **설치**를 누릅니다.
@@ -13,6 +13,14 @@ Craft Anything으로 만든 Android 루틴 관리 앱입니다. 루틴을 추가
 기존 앱이 설치되어 있으면 APK를 열고 **업데이트**를 누릅니다.
 
 ## 배포 이력
+
+### 1.3.0
+
+2026-12-08 최신 릴리스로 게시했습니다. 날짜별 루틴 바로 보기, 선택 날짜를 유지하는 연속 스크롤, 유연한 루틴의 D-day를 추가한 MINOR 버전입니다. 홈에서는 월 제목과 화살표로 월간 달력을 엽니다.
+
+- Android 패키지는 `com.example.myroutine`, versionCode는 `5`입니다. 빌드, Android Lint 오류 0건, 1.2.0과의 서명 일치, 에뮬레이터 업데이트 설치와 홈 날짜 동작을 검증했습니다. 실제 휴대폰에서는 확인하지 않았습니다.
+- GitHub 다운로드 파일명은 `my-routine-1.3.0.apk`이며 표시 이름은 `나의 루틴 - 1.3.0.apk`입니다. 원격 APK와 SHA256 파일을 다시 내려받아 원본과 일치함을 확인했습니다. APK SHA256은 `923943aab080fb4b1add79315269843a63e289b102260bbaa5948936dac18529`입니다.
+- [릴리스 및 SHA256 파일](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/tag/v1.3.0-debug) · [소스 커밋](https://github.com/seojunpark2-dotcom/my-routine-apk/commit/48bb61203f40cad07c93c3ca143a0ceaf263f2ff)
 
 ### 1.2.0
 

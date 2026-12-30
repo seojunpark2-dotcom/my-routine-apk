@@ -1,6 +1,10 @@
 package com.example.myroutine
 
 import android.app.TimePickerDialog
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,9 +42,9 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val sheetBackground = Color(0xFF1D2124)
-private val sheetText = Color(0xFFECECEE)
-private val secondaryText = Color(0xFFA1A5AC)
+private val sheetBackground: Color @Composable get() = card
+private val sheetText: Color @Composable get() = ink
+private val secondaryText: Color @Composable get() = muted
 private val sheetBorder = Color(0xFF4F545C)
 private val orange = Color(0xFFEA5C40)
 private val weekdays = listOf("월", "화", "수", "목", "금", "토", "일")
@@ -63,6 +67,11 @@ internal fun TodoDetailsSheet(
     var editGroup by remember { mutableStateOf(false) }
     var title by remember(todo.id) { mutableStateOf(todo.title) }
     var group by remember(todo.id) { mutableStateOf(todo.group) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val time24 = LocalSettings.current.use24Hour
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) onChange(todo.copy(remind=true))
+    }
     val scheduled = LocalDate.parse(todo.date)
     val isToday = scheduled <= today
     val hasAssignedDate = todo.dateAssigned || scheduled > today
@@ -70,7 +79,7 @@ internal fun TodoDetailsSheet(
         val time = runCatching { LocalTime.parse(todo.time) }.getOrDefault(LocalTime.now())
         TimePickerDialog(context, { _, hour, minute ->
             onChange(todo.copy(time = LocalTime.of(hour, minute).format(clockFormat)))
-        }, time.hour, time.minute, true).show()
+        }, time.hour, time.minute, time24).show()
     }
 
     ModalBottomSheet(
@@ -117,22 +126,33 @@ internal fun TodoDetailsSheet(
                     }, colors = detailSwitchColors())
                 }
                 DetailRow("시간 지정", onClick = showTime) {
-                    if (todo.time.isNotEmpty()) Text(todo.time, color = orange, modifier = Modifier.padding(end = 8.dp))
+                    if (todo.time.isNotEmpty()) Text(clockText(todo.time), color = orange, modifier = Modifier.padding(end = 8.dp))
                     Switch(checked = todo.time.isNotEmpty(), onCheckedChange = {
-                        if (it) showTime() else onChange(todo.copy(time = ""))
+                        if (it) showTime() else onChange(todo.copy(time = "", remind = false))
                     }, colors = detailSwitchColors())
                 }
-                DetailRow("알림 설정") { Text("없음", color = secondaryText) }
+                DetailRow("알림 설정", onClick = {
+                    when {
+                        todo.remind -> onChange(todo.copy(remind=false))
+                        todo.time.isBlank() -> showTime()
+                        Build.VERSION.SDK_INT >= 33 -> permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else -> onChange(todo.copy(remind=true))
+                    }
+                }) { Text(if (todo.remind) "지정 시간  ›" else "없음  ›", color = secondaryText) }
                 DetailRow("그룹", onClick = { group = todo.group; editGroup = true }) {
                     Text("${todo.group.ifBlank { "없음" }}  ›", color = secondaryText)
                 }
-                TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)) {
+                TextButton(onClick = { confirmDelete=true }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)) {
                     Text("할 일 삭제하기", color = orange, fontSize = 15.sp, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline)
                 }
             }
         }
     }
 
+    if (confirmDelete) AlertDialog(onDismissRequest={ confirmDelete=false },
+        title={ Text("할 일을 삭제할까요?") }, text={ Text(todo.title) },
+        confirmButton={ TextButton(onClick=onDelete) { Text("삭제",color=orange) } },
+        dismissButton={ TextButton(onClick={confirmDelete=false}) { Text("취소") } })
     if (selectDate) TodoCalendarDialog(
         initial = maxOf(scheduled, today),
         earliest = today,
@@ -188,8 +208,9 @@ internal fun TodoCalendarDialog(
     var month by remember { mutableStateOf(YearMonth.from(initial)) }
     var chooseMonth by remember { mutableStateOf(false) }
     val startMonth = earliest?.let { YearMonth.from(it) }
-    val canGoBack = startMonth == null || month > startMonth
-    val offset = month.atDay(1).dayOfWeek.value - 1
+    val canGoBack = month > YearMonth.of(1,1) && (startMonth == null || month > startMonth)
+    val weekStart = LocalSettings.current.weekStart
+    val offset = Math.floorMod(month.atDay(1).dayOfWeek.value - weekStart, 7)
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(15.dp), color = sheetBackground, contentColor = sheetText) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
@@ -219,12 +240,12 @@ internal fun TodoCalendarDialog(
                                 }
                             }
                         }
-                        TextButton(onClick = { month = month.plusMonths(1) }, modifier = Modifier.width(44.dp).semantics { contentDescription = "다음 달" }, contentPadding = PaddingValues(0.dp)) {
+                        TextButton(enabled=month < YearMonth.of(9999,12), onClick = { month = month.plusMonths(1) }, modifier = Modifier.width(44.dp).semantics { contentDescription = "다음 달" }, contentPadding = PaddingValues(0.dp)) {
                             Chevron(sheetText, modifier = Modifier.rotate(-90f))
                         }
                     }
                     Row(Modifier.fillMaxWidth()) {
-                        weekdays.forEach { label ->
+                        (weekdays.drop(weekStart-1) + weekdays.take(weekStart-1)).forEach { label ->
                             Box(Modifier.weight(1f).height(36.dp), contentAlignment = Alignment.Center) {
                                 Text(label, color = secondaryText, fontSize = 14.sp)
                             }

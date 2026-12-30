@@ -24,6 +24,8 @@ Android에서 위 링크로 받은 APK를 열어 설치합니다. 기존 1.3.0�
 
 동기화 대상은 루틴과 할 일, 완료 내역, 메모입니다. 기기별 화면과 알림 설정은 공유하지 않습니다. Drive 권한은 `drive.appdata`로 제한하며 동기화 파일은 최대 8 MiB입니다. Drive 용량 부족, 권한 철회, 네트워크 오류가 표시되면 원인을 해결하고 다시 동기화하세요. 앱에서 저장공간을 구매하거나 결제를 신청하는 기능은 없습니다.
 
+[개인정보 처리방침 원문](PRIVACY.md)도 확인할 수 있습니다.
+
 ## 오늘의 루틴 기록 가져오기
 
 **내정보 → 오늘의 루틴에서 가져오기**에서 제목을 한 줄에 하나씩 붙여넣거나 전송 파일을 선택합니다. UTF-8 JSON 파일은 최대 5 MiB까지 읽습니다. 미리보기에서 중복을 확인하고 필요한 항목만 골라 추가하세요.
@@ -46,6 +48,12 @@ Get-Content -Raw -Encoding utf8 tools/today_export.py | phone-harness
 
 ### 1.4.0
 
+2026-12-31에 게시한 MINOR 업데이트입니다. 홈 보기와 타임라인, 내정보를 개편하고 기존 할일목록을 유지했습니다. 선택 가져오기와 계정별 Drive 동기화를 추가했습니다.
+
+- 실물폰 업데이트와 기존 기록 표시, Google 로그인과 수동 동기화, 가져오기 미리보기를 확인했습니다. Android 테스트 58개와 Python 테스트 13개가 통과했습니다. Android Lint 오류는 0건이고 경고는 27건입니다. 실제 두 기기의 동시 쓰기는 확인하지 못했습니다.
+- [소스 커밋](https://github.com/seojunpark2-dotcom/my-routine-apk/commit/13b7936b7c3aee73feaba51d8308e14138eb281b)에서 빌드했습니다. GitHub Releases의 최신 버전과 태그를 확인했고, 다시 받은 APK와 ZIP 안의 APK가 로컬 원본과 일치했습니다.
+- 직접 다운로드 파일명은 `my-routine-1.4.0.apk`입니다. [한글 파일명 ZIP](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.4.0-debug/my-routine-1.4.0.zip)에는 `나의 루틴 - 1.4.0.apk`가 들어 있습니다.
+- APK SHA256은 `2287e3d000b1006f0dae95a2c1849f5c60f59e7af82e9942ff8ca4609c94491e`입니다.
 - `com.example.myroutine` · versionCode 6 · 기존 1.3.0과 같은 서명입니다.
 - [릴리스와 SHA256](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/tag/v1.4.0-debug) · [버전 소스](https://github.com/seojunpark2-dotcom/my-routine-apk/tree/v1.4.0-debug)
 

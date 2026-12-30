@@ -1,5 +1,6 @@
 package com.example.myroutine
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
@@ -24,15 +25,24 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import kotlinx.coroutines.launch
@@ -46,7 +56,7 @@ internal fun LocalDate.weekStart(day: Int) = minusDays(Math.floorMod(dayOfWeek.v
 
 internal fun RoutineData.fraction(date: LocalDate, today: LocalDate, includeTasks: Boolean): Float {
     if (date > today) return 0f
-    val daily = routines.filter { it.occursOn(date) && (it.mode != "any" || date == today) }
+    val daily = routines.filter { it.occursOn(date) && (it.forDate(date).mode != "any" || date == today) }
     val tasks = if (includeTasks) tasksFor(date, today) else emptyList()
     val count = daily.size + tasks.size
     if (count == 0) return 0f
@@ -56,9 +66,10 @@ internal fun RoutineData.fraction(date: LocalDate, today: LocalDate, includeTask
 @Composable
 internal fun RoutineHome(
     data: RoutineData, date: LocalDate, today: LocalDate, tags: List<String>,
-    select: (LocalDate)->Unit, addTodo: ()->Unit, showTodo: (String)->Unit,
+    select: (LocalDate)->Unit, addTodo: (Todo)->Unit, showTodo: (String)->Unit,
     addRoutine: ()->Unit, edit: (Routine)->Unit, delete: (Routine)->Unit,
-    change: (Routine)->Unit, toggle: (String)->Unit, checkTask: (Todo)->Unit, organize: (String)->Unit
+    change: (Routine)->Unit, toggle: (String)->Unit, checkTask: (Todo)->Unit, organize: (String)->Unit,
+    widgetRequested: Boolean, widgetAdd: Boolean, onWidgetHandled: () -> Unit,
 ) {
     val settings = LocalSettings.current
     var layout by rememberSaveable { mutableIntStateOf(0) }
@@ -67,7 +78,7 @@ internal fun RoutineHome(
     var filter by rememberSaveable(date) { mutableStateOf("") }
     var options by remember { mutableStateOf<String?>(null) }
     var detail by remember { mutableStateOf<Pair<String,Int>?>(null) }
-    var goal by remember { mutableStateOf<String?>(null) }
+    var goal by remember(date) { mutableStateOf<String?>(null) }
     val tasks = data.tasksFor(date, today)
     val eligible = data.routines.filter { it.occursOn(date) }
     fun done(r: Routine) = r.completionKey(date) in data.checks
@@ -80,30 +91,47 @@ internal fun RoutineHome(
     }
     if (filter !in choices) LaunchedEffect(filter) { filter="" }
     val groups = when(group) {
-        0 -> listOf("🗓️ 꼭 오늘이 아니어도 돼요" to eligible.filter { it.mode=="any" },
-            "🔥 $prefix 루틴" to eligible.filter { it.mode!="any" })
+        0 -> listOf("🗓️ 꼭 오늘이 아니어도 돼요" to eligible.filter { it.forDate(date).mode=="any" },
+            "🔥 $prefix 루틴" to eligible.filter { it.forDate(date).mode!="any" })
         1 -> (tags+"").map { tag -> tag.ifBlank { "태그 없음" } to eligible.filter { it.tag==tag } }
         else -> listOf("🔥 $prefix 루틴" to eligible)
     }
     val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(date) { scroll.scrollToItem(0) }
+    val entry = remember(date) { HomeTodoEntry(date) }
+    DisposableEffect(entry) { onDispose { entry.dismiss() } }
+    LaunchedEffect(date, widgetRequested) {
+        if (widgetRequested) {
+            goal = null
+            detail = null
+            options = null
+            if (widgetAdd) {
+                expanded = true
+                entry.open()
+            }
+            onWidgetHandled()
+        }
+        scroll.scrollToItem(0)
+    }
     fun complete(r:Routine) {
-        if (!done(r) && r.goal>1) { goal=r.id; return }
+        if (!done(r) && r.forDate(date).goal>1) { goal=r.id; return }
         if (!done(r) && r.quickNote) detail=r.id to 3
         toggle(r.completionKey(date))
     }
     Box(Modifier.fillMaxSize()) {
         Column {
-            DateHeader(data,date,today,layout,group,select,
-                { layout=(layout+1)%4; expanded=layout==0 }, {group=it},organize)
+            DateHeader(data,date,today,layout,group,widgetRequested,select,
+                { entry.dismiss(); layout=(layout+1)%4; expanded=layout==0 }, {group=it},organize)
             LazyColumn(Modifier.fillMaxSize(), state=scroll,contentPadding=PaddingValues(bottom=90.dp)) {
-                if(settings.showTodos) item("tasks") {
+                if(settings.showTodos || entry.text != null) item("tasks") {
                     Column(Modifier.padding(horizontal=12.dp).fillMaxWidth().clip(RoundedCornerShape(23.dp))
                         .background(card).padding(vertical=4.dp)) {
-                        Header("✅ $prefix 할 일",tasks.count { it.key in data.checks },tasks.size,expanded) { expanded=!expanded }
+                        Header("✅ $prefix 할 일",tasks.count { it.key in data.checks },tasks.size,expanded) {
+                            entry.dismiss()
+                            expanded=!expanded
+                        }
                         AnimatedVisibility(expanded,enter=expandVertically(expandFrom=Alignment.Top)+fadeIn(),exit=shrinkVertically(shrinkTowards=Alignment.Top)+fadeOut()) {
                             Column {
-                                CheckLine("+ 할 일 추가",false,muted,"",addTodo,null)
+                                InlineTodoEntry(entry, today, settings.assignDate, addTodo)
                                 tasks.forEach { task ->
                                     HorizontalDivider(Modifier.padding(horizontal=16.dp),color=line)
                                     CheckLine(task.title,task.key in data.checks,accent,clockText(task.time),{checkTask(task)},{showTodo(task.id)})
@@ -142,9 +170,9 @@ internal fun RoutineHome(
                             Header(title,all.count(::done),all.size,null) {}
                             if(layout==0) visible.forEachIndexed { pos,r ->
                                 if(pos>0) HorizontalDivider(Modifier.padding(horizontal=16.dp),color=line)
-                                CheckLine(r.title,done(r),r.tint,r.deadline(date).ifBlank { clockText(r.time) },{complete(r)},{options=r.id})
+                                CheckLine(r.title,done(r),r.tint,r.deadline(date).ifBlank { clockText(r.forDate(date).time) },{complete(r)},{options=r.id})
                             } else {
-                                val cols=if(layout==2 || (layout==1 && all.all { it.mode=="any" })) 2 else 1
+                                val cols=if(layout==2 || (layout==1 && all.all { it.forDate(date).mode=="any" })) 2 else 1
                                 visible.chunked(cols).forEach { pair ->
                                     Row(Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=4.dp), horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                                         pair.forEach { r ->
@@ -178,17 +206,18 @@ internal fun RoutineHome(
     } }
     data.routines.find { it.id==goal }?.let { r ->
         val day=r.completionKey(date).substringAfter(':')
-        val n=(r.counts[day] ?: 0).coerceIn(0,r.goal-1)
+        val target = r.forDate(date).goal
+        val n=(r.counts[day] ?: 0).coerceIn(0,target-1)
         var count by remember(r.id) { mutableIntStateOf(n+1) }
         AlertDialog(onDismissRequest={goal=null},title={ Text(r.title) },text={
-            Column { Text("진행 횟수  $count / ${r.goal}")
+            Column { Text("진행 횟수  $count / ${target}")
                 Row { TextButton({count=(count-1).coerceAtLeast(0)}) { Text("−") }
-                    TextButton({count=(count+1).coerceAtMost(r.goal)}) { Text("＋") }
-                    TextButton({count=r.goal}) { Text("목표 달성") } }
+                    TextButton({count=(count+1).coerceAtMost(target)}) { Text("＋") }
+                    TextButton({count=target}) { Text("목표 달성") } }
             }
         },confirmButton={ TextButton(onClick={
-            change(r.copy(counts=if(count==0 || count==r.goal) r.counts-day else r.counts+(day to count)))
-            if(count==r.goal) {
+            change(r.copy(counts=if(count==0 || count==target) r.counts-day else r.counts+(day to count)))
+            if(count==target) {
                 toggle(r.completionKey(date))
                 if(r.quickNote) detail=r.id to 3
             }
@@ -198,7 +227,7 @@ internal fun RoutineHome(
 }
 
 @Composable
-private fun DateHeader(data:RoutineData,date:LocalDate,today:LocalDate,layout:Int,group:Int,
+private fun DateHeader(data:RoutineData,date:LocalDate,today:LocalDate,layout:Int,group:Int,widgetRequested:Boolean,
     select:(LocalDate)->Unit,view:()->Unit,setGroup:(Int)->Unit,organize:(String)->Unit) {
     val settings=LocalSettings.current
     val first=remember(settings.weekStart) { LocalDate.of(1,1,1).weekStart(settings.weekStart) }
@@ -210,8 +239,10 @@ private fun DateHeader(data:RoutineData,date:LocalDate,today:LocalDate,layout:In
     val week=first.plusWeeks(pager.currentPage.toLong())
     val month=if (index(date)==pager.currentPage) date else week.plusDays(3)
     val thisWeek=index(today)
-    LaunchedEffect(today) {
-        if (date==today && pager.currentPage==index(today.minusDays(1))) pager.scrollToPage(thisWeek)
+    LaunchedEffect(today,widgetRequested) {
+        if (widgetRequested || (date==today && pager.currentPage==index(today.minusDays(1)))) {
+            pager.requestScrollToPage(thisWeek)
+        }
     }
     fun reveal(value:LocalDate) {
         select(value)
@@ -319,8 +350,8 @@ private fun Header(title:String,complete:Int,total:Int,expanded:Boolean?,onClick
     }
 }
 
-private fun Routine.deadline(date:LocalDate):String {
-    if(mode!="any") return ""
+internal fun Routine.deadline(date:LocalDate):String {
+    if(forDate(date).mode!="any") return ""
     val n=remainingDays(date)
     return if(n==0L) "D-Day" else "D-$n"
 }
@@ -342,25 +373,25 @@ private fun Dots(name:String,color:Color,action:()->Unit) {
 }
 
 @Composable
-private fun CheckLine(name:String,done:Boolean,tint:Color,badge:String,toggle:()->Unit,more:(()->Unit)?) {
-    val fg=if(done || more==null) muted else ink
+private fun CheckLine(name:String,done:Boolean,tint:Color,badge:String,toggle:()->Unit,more:()->Unit) {
+    val fg=if(done) muted else ink
     val base=card
     Row(Modifier.fillMaxWidth().padding(start=16.dp,end=3.dp),verticalAlignment=Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).heightIn(min=42.dp).semantics { if(more!=null) stateDescription=if(done)"완료" else "미완료" }
-            .clickable(role=if(more==null) Role.Button else Role.Checkbox,onClick=toggle),verticalAlignment=Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).heightIn(min=42.dp).semantics { stateDescription=if(done)"완료" else "미완료" }
+            .clickable(role=Role.Checkbox,onClick=toggle),verticalAlignment=Alignment.CenterVertically) {
             Canvas(Modifier.size(21.dp)) {
                 if(done) {
                     drawCircle(tint)
                     drawLine(base,Offset(size.width*.26f,size.height*.52f),Offset(size.width*.44f,size.height*.7f),1.7.dp.toPx(),StrokeCap.Round)
                     drawLine(base,Offset(size.width*.44f,size.height*.7f),Offset(size.width*.76f,size.height*.34f),1.7.dp.toPx(),StrokeCap.Round)
-                } else drawCircle(if(more==null) tint.copy(alpha=.42f) else tint,style=Stroke(1.35.dp.toPx()))
+                } else drawCircle(tint,style=Stroke(1.35.dp.toPx()))
             }
             Text(name,Modifier.weight(1f).padding(horizontal=12.dp),color=fg,fontWeight=FontWeight.Medium,fontSize=14.sp,
                 textDecoration=if(done) TextDecoration.LineThrough else TextDecoration.None,maxLines=2,overflow=TextOverflow.Ellipsis)
             if(badge.isNotBlank()) Text(badge,Modifier.background(line,CircleShape).padding(horizontal=6.dp,vertical=1.dp),
                 color=muted,fontSize=11.sp,lineHeight=14.sp)
         }
-        if(more!=null) Dots(name,muted,more)
+        Dots(name,muted,more)
     }
 }
 
@@ -371,7 +402,7 @@ private fun RoutineTile(r:Routine,date:LocalDate,checks:Set<String>,layout:Int,m
     val color=if(done) Color.White else ink
     val secondary=if(done) Color.White.copy(.85f) else muted
     val bg=if(done) r.tint else card
-    val time=r.deadline(date).ifBlank { clockText(r.time) }
+    val time=r.deadline(date).ifBlank { clockText(r.forDate(date).time) }
     Box(modifier.clip(RoundedCornerShape(14.dp)).background(bg).clickable { action() }) {
         Box(Modifier.padding(top=14.dp).width(3.dp).height(28.dp).background(if(done)Color.White else r.tint,CircleShape))
         Column(Modifier.fillMaxWidth().padding(start=13.dp,end=10.dp,top=11.dp,bottom=12.dp)) {
@@ -397,29 +428,67 @@ private fun RoutineTile(r:Routine,date:LocalDate,checks:Set<String>,layout:Int,m
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun NewTodoSheet(initial:LocalDate,today:LocalDate,assignDate:Boolean,onDismiss:()->Unit,onAdd:(Todo)->Unit) {
-    var value by rememberSaveable { mutableStateOf("") }
-    var selected by rememberSaveable { mutableStateOf(initial) }
-    var calendar by remember { mutableStateOf(false) }
-    var assigned by rememberSaveable { mutableStateOf(assignDate || initial!=today) }
-    val focus=remember { FocusRequester() }
-    fun submit() {
-        if(value.isNotBlank()) onAdd(Todo(UUID.randomUUID().toString(),value.trim(),selected.toString(),dateAssigned=assigned))
+internal fun Todo.belongsToEntry(day: LocalDate, session: String, currentSession: String) =
+    date == day.toString() && session == currentSession
+
+internal class HomeTodoEntry(private val date: LocalDate) {
+    var text by mutableStateOf<String?>(null)
+        private set
+
+    fun open() { if (text == null) text = "" }
+    fun update(value: String) { if (text != null) text = value }
+    fun dismiss() { text = null }
+
+    fun submit(today: LocalDate, assignDate: Boolean): Todo? {
+        val title = text?.trim() ?: return null
+        dismiss()
+        if (title.isEmpty()) return null
+        return Todo(UUID.randomUUID().toString(), title, date.toString(), dateAssigned = assignDate || date != today)
     }
-    ModalBottomSheet(onDismissRequest=onDismiss,containerColor=card,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
-        Column(Modifier.fillMaxWidth().imePadding().padding(start=20.dp,end=20.dp,bottom=22.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                TextButton({calendar=true}) { Text("${selected.year}년 ${selected.monthValue}월 ${selected.dayOfMonth}일  ▾") }
-                Spacer(Modifier.weight(1f))
-                TextButton({submit()},enabled=value.isNotBlank()) { Text("추가",fontWeight=FontWeight.Bold) }
+}
+
+@Composable
+private fun InlineTodoEntry(entry: HomeTodoEntry, today: LocalDate, assignDate: Boolean, onAdd: (Todo) -> Unit) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val value = entry.text
+    val ring = muted.copy(alpha = .42f)
+    val style = TextStyle(color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    fun submit() {
+        entry.submit(today, assignDate)?.let(onAdd)
+        keyboard?.hide()
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).clickable(role = Role.Button) {
+        if (value == null) entry.open() else {
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(21.dp)) { drawCircle(ring, style = Stroke(1.35.dp.toPx())) }
+        Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
+            if (value == null) Text("+ 할 일 추가", style = style, color = muted)
+            if (value != null) {
+                BasicTextField(
+                    value = value, onValueChange = entry::update,
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                        .semantics { contentDescription = "할 일 입력" }
+                        .onPreviewKeyEvent { event ->
+                            if (event.key != Key.Enter && event.key != Key.NumPadEnter) false
+                            else {
+                                if (event.type == KeyEventType.KeyUp) submit()
+                                true
+                            }
+                        },
+                    singleLine = true, textStyle = style, cursorBrush = SolidColor(accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                )
+                LaunchedEffect(entry) {
+                    focus.requestFocus()
+                    keyboard?.show()
+                }
+                BackHandler { entry.dismiss() }
             }
-            OutlinedTextField(value,{value=it},Modifier.fillMaxWidth().focusRequester(focus),
-                placeholder={Text("할 일 추가")},singleLine=true,
-                keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),keyboardActions=KeyboardActions(onDone={submit()}))
-            LaunchedEffect(Unit) { focus.requestFocus() }
         }
     }
-    if(calendar) TodoCalendarDialog(selected,{calendar=false},{selected=it;assigned=true;calendar=false})
 }

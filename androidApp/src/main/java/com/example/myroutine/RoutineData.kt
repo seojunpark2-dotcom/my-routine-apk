@@ -6,25 +6,21 @@ import androidx.compose.ui.graphics.Color
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
-import java.time.DayOfWeek.MONDAY
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.temporal.ChronoUnit
 
 internal data class Routine(val id: String, val title: String, val dayMask: Int, val repeat: String = "daily", val start: String = LocalDate.now().toString(), val mode: String = "fixed", val choice: Int = 0, val color: Int = 0,
     val tag: String = "", val status: String = "active", val end: String = "", val memo: String = "",
     val time: String = "", val goal: Int = 1, val remind: Boolean = false, val quickNote: Boolean = false,
     val notes: Map<String,String> = emptyMap(), val counts: Map<String,Int> = emptyMap(),
+    val schedule: Schedule? = null,
+    val interval: Interval = Interval(),
+    val additional: List<RepeatRule> = emptyList(),
 ) {
     fun occursOn(date: LocalDate): Boolean {
         val first = LocalDate.parse(start)
         if (date.isBefore(first) || status != "active" || (end.isNotEmpty() && date > LocalDate.parse(end))) return false
-        return when (repeat) {
-            "weekly" -> mode == "any" || dayMask and (1 shl (date.dayOfWeek.value - 1)) != 0
-            "monthly" -> when (mode) { "any" -> true; "week" -> (date.dayOfMonth - 1) / 7 + 1 == choice; else -> date.dayOfMonth == (if (choice == 0) first.dayOfMonth else choice) }
-            "yearly" -> mode == "any" || date.monthValue == (if (choice == 0) first.monthValue else choice)
-            else -> true
-        }
+        return rule().matches(first, date) || additional.any { it.matches(first, date) }
     }
 }
 internal data class Todo(
@@ -45,25 +41,6 @@ internal data class Todo(
     }
 }
 
-
-internal fun Routine.completionKey(date: LocalDate): String {
-    val period = if (mode != "any") date else when (repeat) {
-        "weekly" -> date.with(MONDAY)
-        "monthly" -> date.withDayOfMonth(1)
-        "yearly" -> date.withDayOfYear(1)
-        else -> date
-    }
-    return "$id:$period"
-}
-
-internal fun Routine.remainingDays(date: LocalDate): Long {
-    val end = when (repeat) {
-        "weekly" -> date.with(MONDAY).plusDays(6)
-        "monthly" -> date.withDayOfMonth(date.lengthOfMonth())
-        else -> date.withDayOfYear(date.lengthOfYear())
-    }
-    return ChronoUnit.DAYS.between(date, end)
-}
 
 internal val Routine.tint: Color get() = Color(routineColors[color.coerceIn(routineColors.indices)])
 
@@ -89,16 +66,32 @@ internal data class RoutineData(
 
 private fun Routine.identity() = copy(id="", notes=emptyMap(), counts=emptyMap())
 
-private fun Routine.json() = JSONObject().put("id",id).put("title",title).put("days",dayMask)
-    .put("repeat",repeat).put("start",start).put("mode",mode).put("choice",choice).put("color",color)
-    .put("tag",tag).put("status",status).put("end",end).put("memo",memo).put("time",time)
-    .put("goal",goal).put("remind",remind).put("quickNote",quickNote)
-    .put("notes",JSONObject(notes)).put("counts",JSONObject(counts))
+private fun RepeatRule.json() = JSONObject().put("days",dayMask)
+    .put("repeat",repeat).put("mode",mode).put("choice",choice)
+    .put("time",time).put("goal",goal).put("remind",remind)
+    .apply {
+        if (interval != Interval()) put("interval", JSONObject()
+            .put("every", interval.every).put("rest", interval.rest).put("grouped", interval.grouped))
+        schedule?.let { value ->
+            put("schedule", JSONObject()
+                .put("months", JSONArray(value.months.sorted()))
+                .put("dates", JSONArray(value.dates.sorted()))
+                .put("weeks", JSONArray(value.weeks.sorted()))
+                .put("weekdays", value.weekdays))
+        }
+    }
+
+private fun Routine.json() = rule().json().put("id",id).put("title",title)
+    .put("start",start).put("color",color).put("tag",tag).put("status",status).put("end",end)
+    .put("memo",memo).put("quickNote",quickNote).put("notes",JSONObject(notes)).put("counts",JSONObject(counts))
+    .apply { if (additional.isNotEmpty()) put("additional", JSONArray(additional.map { it.json() })) }
 
 private fun Todo.json() = JSONObject().put("id",id).put("title",title).put("date",date)
     .put("memo",memo).put("time",time).put("group",group).put("dateAssigned",dateAssigned).put("remind",remind)
 
-internal fun encodeData(data: RoutineData): String = JSONObject().put("schema",1)
+// Older clients must not rewrite Drive records after silently discarding a custom schedule.
+internal fun encodeData(data: RoutineData): String = JSONObject()
+    .put("schema", if (data.routines.any { it.schedule != null || it.interval != Interval() || it.additional.isNotEmpty() }) 2 else 1)
     .put("items",JSONArray(data.routines.map { it.json() }))
     .put("todos",JSONArray(data.todos.map { it.json() })).put("checks",JSONArray(data.checks)).toString()
 
@@ -126,10 +119,27 @@ private fun JSONObject.id() = field<String>("id").also {
 private fun JSONObject.title() = field<String>("title").also { require(it.isNotBlank()) }
 private fun JSONObject.time() = field("time", "").also { if (it.isNotEmpty()) LocalTime.parse(it) }
 
-private fun Routine.validRecurrence(): Boolean {
-    if (dayMask !in 0..127) return false
+private fun JSONObject.readSchedule(): Schedule? {
+    if (!has("schedule")) return null
+    val row = field<JSONObject>("schedule")
+    fun numbers(name: String): Set<Int> {
+        val array = row.field<JSONArray>(name)
+        val values = mutableSetOf<Int>()
+        repeat(array.length()) { require(values.add(requireNotNull(array.get(it) as? Int))) }
+        return values
+    }
+    return Schedule(numbers("months"), numbers("dates"), numbers("weeks"), row.field("weekdays"))
+}
+
+internal fun Routine.validRecurrence(): Boolean =
+    additional.size <= MAX_ADDITIONAL_RULES && rule().valid() && additional.all { it.valid() }
+
+private fun RepeatRule.valid(): Boolean {
+    if (dayMask !in 0..127 || goal !in 1..9999 || interval.every !in 1..9999 || interval.rest !in 0..9999) return false
+    if (interval.grouped && (mode != "any" || interval.every < 2 || interval.rest != 0 || schedule != null)) return false
+    if (schedule != null) return schedule.validFor(repeat) && mode == schedule.mode && choice == 0
     return when (repeat) {
-        "daily" -> mode == "fixed" && choice == 0
+        "daily" -> choice == 0 && (mode == "fixed" || mode == "any" && interval.grouped)
         "weekly" -> choice == 0 && (mode == "any" || mode == "fixed" && dayMask != 0)
         // Version 1.3 used fixed/0 for the start day or month, and could retain a choice in any mode.
         "monthly" -> when (mode) {
@@ -147,15 +157,31 @@ private fun Routine.validRecurrence(): Boolean {
     }
 }
 
+private fun JSONObject.readRule(): RepeatRule {
+    val interval = if (has("interval")) field<JSONObject>("interval").let {
+        Interval(it.field("every"), it.field("rest"), it.field("grouped"))
+    } else Interval()
+    return RepeatRule(field("repeat", "weekly"), field("mode", "fixed"), field("choice", 0), field("days"),
+        readSchedule(), interval, time(), field("remind", false), field("goal", 1))
+}
+
 private fun JSONObject.toRoutine(): Routine {
-    val r = Routine(id(), title(), field("days"), field("repeat", "weekly"),
-        field("start", "1970-01-01"), field("mode", "fixed"), field("choice", 0), field("color", 0),
-        field("tag", ""), field("status", "active"), field("end", ""), field("memo", ""),
-        time(), field("goal", 1), field("remind", false), field("quickNote", false),
-        byDate("notes"), byDate("counts"))
+    val extra = if (has("additional")) field<JSONArray>("additional").let { array ->
+        require(array.length() <= MAX_ADDITIONAL_RULES)
+        List(array.length()) { index ->
+            val row = requireNotNull(array.get(index) as? JSONObject)
+            require(!row.has("additional"))
+            row.readRule()
+        }
+    } else emptyList()
+    val rule = readRule()
+    val r = Routine(id(), title(), rule.dayMask, rule.repeat, field("start", "1970-01-01"),
+        rule.mode, rule.choice, field("color", 0), field("tag", ""), field("status", "active"),
+        field("end", ""), field("memo", ""), rule.time, rule.goal, rule.remind, field("quickNote", false),
+        byDate("notes"), byDate("counts"), rule.schedule, rule.interval, extra)
     val start = validDate(r.start)
     if (r.end.isNotEmpty()) require(validDate(r.end) >= start)
-    require(r.status in setOf("active","paused","ended") && r.goal in 1..9999 && r.validRecurrence())
+    require(r.status in setOf("active","paused","ended") && r.validRecurrence())
     require(r.color in routineColors.indices && r.counts.values.all { it >= 0 })
     return r
 }
@@ -165,7 +191,7 @@ private fun JSONObject.toTodo() = Todo(id(), title(), field<String>("date").also
 internal fun decodeData(text: String): RoutineData {
     val input = JSONTokener(text)
     val root = JSONObject(input)
-    require(input.nextClean() == '\u0000' && root.field<Int>("schema") == 1)
+    require(input.nextClean() == '\u0000' && root.field<Int>("schema") in 1..2)
     val routines = root.getJSONArray("items").let { rows -> List(rows.length()) { rows.getJSONObject(it).toRoutine() } }
     val todos = root.getJSONArray("todos").let { rows -> List(rows.length()) { rows.getJSONObject(it).toTodo() } }
     val ids = routines.mapTo(hashSetOf()) { it.id }

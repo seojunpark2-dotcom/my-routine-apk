@@ -7,7 +7,7 @@ import org.junit.Test
 class AutoSyncTest {
     @Test fun partialAndCompletedCountsAreOneDecisionForAPeriod() {
         val day = "2026-12-31"
-        val daily = Routine("r", "물", 127, goal = 3)
+        val daily = Routine("r", "물", 127, start = day, goal = 3)
         val weekly = daily.copy(repeat = "weekly", mode = "any")
         for ((routine, key) in listOf(daily to "r:2026-12-31", weekly to "r:2026-12-28")) {
             fun partial(n: Int) = RoutineData(listOf(routine.copy(counts = mapOf(day to n))), emptyList(), emptySet())

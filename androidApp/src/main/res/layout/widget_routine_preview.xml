@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/WidgetPreview">
+
+    <TextView style="@style/WidgetPreviewTitle" android:text="@string/widget_routine_sample_title" />
+    <TextView style="@style/WidgetPreviewRow" android:drawableTint="#FFBD20" android:text="산책하기" />
+    <TextView style="@style/WidgetPreviewRow" android:drawableTint="#34B4E5" android:text="일기 쓰기" />
+    <TextView style="@style/WidgetPreviewRow" android:drawableTint="#9278D9" android:text="스트레칭" />
+    <TextView
+        style="@style/WidgetPreviewRow"
+        android:drawableTint="#355C57"
+        android:text="@string/widget_routine_sample_done"
+        android:textColor="#898E97" />
+</LinearLayout>

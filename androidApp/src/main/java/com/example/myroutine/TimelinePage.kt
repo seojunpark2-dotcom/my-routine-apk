@@ -64,7 +64,13 @@ internal fun timelineToday(): LocalDate {
     }.value
 }
 
-internal fun Routine.frequencyLabel(): String = when (repeat) {
+internal fun Routine.frequencyLabel(): String = when {
+    additional.isNotEmpty() -> (listOf(rule()) + additional).joinToString(" · ") { withRule(it).scheduleLabel() }
+    schedule != null || interval != Interval() -> scheduleLabel()
+    else -> legacyFrequencyLabel()
+}
+
+private fun Routine.legacyFrequencyLabel(): String = when (repeat) {
     "weekly" -> when {
         mode == "any" -> "매주"
         dayMask == 31 -> "평일"
@@ -87,7 +93,7 @@ internal fun Routine.recordedDates(checks: Set<String>): Set<LocalDate> {
     val first = LocalDate.parse(start)
     return checks.asSequence().filter { it.startsWith("$id:") }.mapNotNull {
         runCatching { LocalDate.parse(it.substringAfterLast(':')) }.getOrNull()
-    }.map { if (mode == "any" && it < first && completionKey(first) == "$id:$it") first else it }.toSet()
+    }.map { if (it < first && completionKey(first) == "$id:$it") first else it }.toSet()
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)

@@ -38,6 +38,13 @@ internal data class TimelineStats(
     val lastMiss: LocalDate?,
 )
 
+// A fixed day can interrupt a flexible block. Count that block only at its first eligible day.
+internal fun Routine.timelineKey(date: LocalDate): String? {
+    if (!occursOn(date)) return null
+    val key = completionKey(date)
+    return key.takeIf { date.toString() == start || it == "$id:$date" }
+}
+
 internal fun <T : Any> timelineStats(
     start: LocalDate,
     until: LocalDate,

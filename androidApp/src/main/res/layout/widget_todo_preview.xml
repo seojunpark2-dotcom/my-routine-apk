@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/WidgetPreview">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            style="@style/WidgetPreviewTitle"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/widget_todo_sample_title" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="+"
+            android:textColor="#ECECEE"
+            android:textSize="21sp" />
+    </LinearLayout>
+
+    <TextView style="@style/WidgetPreviewRow" android:text="도서관 책 반납" />
+    <TextView style="@style/WidgetPreviewRow" android:text="편지 부치기" />
+</LinearLayout>

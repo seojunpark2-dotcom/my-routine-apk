@@ -1,8 +1,6 @@
 package com.example.myroutine
 
 import android.os.Bundle
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
@@ -58,8 +56,10 @@ class MainActivity : ComponentActivity() {
     private val prefs get() = routinePreferences()
     private var loadedPrefs by mutableStateOf<SharedPreferences?>(null)
     private var loadedEpoch by mutableStateOf("")
+    private var widgetRevision by mutableLongStateOf(0L)
     private val epoch get() = googlePrefs.getString("epoch", "").orEmpty()
-    private var addFromWidget by mutableStateOf(false)
+    private enum class WidgetAction { HOME, ADD_TODO }
+    private var widgetAction by mutableStateOf<WidgetAction?>(null)
     private val routines = mutableStateListOf<Routine>()
     private val completed = mutableStateListOf<String>()
     private val todos = mutableStateListOf<Todo>()
@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
                 .setMessage("주차에 날짜가 저장된 루틴을 휴식 중으로 옮겼어요. 원본은 기기에 보관했습니다. 타임라인에서 반복 방식을 확인하고 다시 시작해 주세요.")
                 .setPositiveButton("확인", null).show()
         }
-        addFromWidget = savedInstanceState == null && intent.getBooleanExtra("add_todo", false)
+        if (savedInstanceState == null) handleWidgetIntent(intent)
         val initialSettings = readSettings()
         selected = java.time.LocalDateTime.now().routineDate(initialSettings)
         setContent {
@@ -113,13 +113,14 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalSettings provides settings, LocalContentColor provides colors.onBackground) {
                 MaterialTheme(colorScheme=colors) {
                     val session = syncAccountKey()
-                    if (loadedEpoch == session && loadedPrefs === prefs) {
+                    val revision = preference(prefs) { getLong(WIDGET_REVISION, 0L) }
+                    if (loadedEpoch == session && loadedPrefs === prefs && widgetRevision == revision) {
                         GoogleAutoSync(data(), ::acceptSync)
                         key(session) {
                             Content(settings) { settings = it; saveSettings(it); rescheduleRoutineAlerts(data()) }
                         }
                     } else {
-                        LaunchedEffect(session) { refreshSession() }
+                        LaunchedEffect(session, revision) { refreshSession() }
                     }
                 }
             }
@@ -136,17 +137,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra("add_todo", false)) addFromWidget = true
+        handleWidgetIntent(intent)
+    }
+
+    private fun handleWidgetIntent(intent: Intent) {
+        widgetAction = when {
+            intent.getBooleanExtra("add_todo", false) -> WidgetAction.ADD_TODO
+            intent.getBooleanExtra("widget_home", false) -> WidgetAction.HOME
+            else -> return
+        }
     }
 
     private fun loadSession(value: RoutineData) {
         loadedPrefs = prefs
         loadedEpoch = epoch
+        widgetRevision = prefs.getLong(WIDGET_REVISION, 0L)
         setData(value)
     }
 
     private fun refreshSession() {
-        if (loadedPrefs === prefs && loadedEpoch == epoch) return
+        if (loadedPrefs === prefs && loadedEpoch == epoch && widgetRevision == prefs.getLong(WIDGET_REVISION, 0L)) return
         val fresh = runCatching { readRoutineData() }.getOrElse {
             finish()
             return
@@ -171,29 +181,20 @@ class MainActivity : ComponentActivity() {
     }
     private fun save() {
         val target = loadedPrefs ?: return
-        if (target !== prefs || loadedEpoch != epoch) {
+        if (target !== prefs || loadedEpoch != epoch || widgetRevision != target.getLong(WIDGET_REVISION, 0L)) {
             refreshSession()
             return
         }
         val snapshot = data()
         target.edit().putRoutineData(snapshot).apply()
         rescheduleRoutineAlerts(snapshot)
-        val manager = AppWidgetManager.getInstance(this)
-        val ids = manager.getAppWidgetIds(ComponentName(this, RoutineWidget::class.java))
-        if (ids.isNotEmpty()) RoutineWidget().onUpdate(this, manager, ids)
+        refreshWidgets(snapshot)
     }
 
     @Composable
     private fun Content(settings: AppSettings, onSettings: (AppSettings) -> Unit) {
         var tab by rememberSaveable { mutableIntStateOf(settings.firstTab) }
-        var showAdd by rememberSaveable { mutableStateOf(false) }
-        LaunchedEffect(addFromWidget) {
-            if (addFromWidget) {
-                tab = 0
-                showAdd = true
-                addFromWidget = false
-            }
-        }
+        val entrySession = loadedEpoch
         var creating by remember { mutableStateOf(false) }
         var stale by remember { mutableStateOf(false) }
         var editor by remember { mutableStateOf<Routine?>(null) }
@@ -203,6 +204,11 @@ class MainActivity : ComponentActivity() {
         var detailId by rememberSaveable { mutableStateOf<String?>(null) }
         val snapshot = data()
         val today = timelineToday()
+        LaunchedEffect(widgetAction) {
+            if (widgetAction == null) return@LaunchedEffect
+            tab = 0
+            selected = today
+        }
         var previous by rememberSaveable { mutableStateOf(today) }
         LaunchedEffect(today) {
             if (selected == previous) selected = today
@@ -226,13 +232,20 @@ class MainActivity : ComponentActivity() {
                 holder.SaveableStateProvider(tab) {
                     when(tab) {
                         0 -> RoutineHome(snapshot, selected, today, tags, { selected = it },
-                            { showAdd=true }, { detailId=it }, { edit(null) }, ::edit, { removing=it },
+                            { task ->
+                                if (task.belongsToEntry(selected, entrySession, epoch) && loadedPrefs === prefs) {
+                                    todos.add(task)
+                                    save()
+                                }
+                            }, { detailId=it }, { edit(null) }, ::edit, { removing=it },
                             ::change, ::toggle, { task ->
                                 if (task.key !in completed && task.date != selected.toString()) {
                                     replaceTodo(task.completedOn(selected),persist=false)
                                 }
                                 toggle(task.key)
-                            }, { sheet=it })
+                            }, { sheet=it }, widgetRequested = widgetAction != null && selected == today,
+                            widgetAdd = widgetAction == WidgetAction.ADD_TODO,
+                            onWidgetHandled = { widgetAction = null })
                         1 -> TodoListScreen(snapshot, today)
                         2 -> TimelinePage(snapshot.routines,snapshot.checks,::change,::edit,{ removing=it },::toggle,{ sheet="tags" })
                         else -> ProfilePage(snapshot,::acceptSync,{ sheet="import" },settings,onSettings,{ sheet="sort" })
@@ -249,13 +262,11 @@ class MainActivity : ComponentActivity() {
             }
         }
         TodoDetails(detailId,today) { detailId=null }
-        if (showAdd) NewTodoSheet(selected,today,settings.assignDate,
-            { showAdd=false }, { todos.add(it); save(); showAdd=false })
         editor?.let { item ->
-            RoutineEditor(item, creating, tags, { draft ->
+            RoutineEditor(item, creating, tags, snapshot.checks, { draft ->
                 val latest = routines.firstOrNull { it.id == item.id }
                 val resolved = resolveEdit(if (creating) null else item, draft, latest)
-                if (resolved == null) stale = true else change(resolved)
+                if (resolved == null || latest != null && resolved.shiftsRecordedPeriod(latest, completed.toSet())) stale = true else change(resolved)
                 editor = null
             }, { editor=null })
         }

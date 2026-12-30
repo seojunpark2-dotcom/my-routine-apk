@@ -14,9 +14,16 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
-        <receiver android:name=".RoutineWidget" android:exported="true">
+        <receiver android:name=".RoutineWidget" android:label="할 일" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/routine_widget" />
         </receiver>
+        <receiver android:name=".RoutineListWidget" android:label="루틴" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/routine_list_widget" />
+        </receiver>
+        <receiver android:name=".WidgetCheckReceiver" android:exported="false" />
+        <service android:name=".WidgetItemsService" android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
     </application>
 </manifest>

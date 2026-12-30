@@ -47,6 +47,7 @@ internal fun Context.rescheduleRoutineAlerts(snapshot: RoutineData? = null) {
 
 class RoutineAlerts : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != DUE) context.refreshWidgets()
         if (intent.action == DUE) {
             val at = intent.getStringExtra("when")?.let { LocalDateTime.parse(it) }
             if (at != null && !at.isBefore(LocalDateTime.now().minusHours(2))) {

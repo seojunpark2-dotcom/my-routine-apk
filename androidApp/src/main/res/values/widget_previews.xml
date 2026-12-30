@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_todo_sample_title">할 일 <font fgcolor="#898E97">0/2</font></string>
+    <string name="widget_routine_sample_title">루틴 <font fgcolor="#898E97">1/4</font></string>
+    <string name="widget_routine_sample_done"><strike>창문 열기</strike></string>
+
+    <style name="WidgetPreview">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:background">@drawable/widget_dark</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:paddingHorizontal">20dp</item>
+        <item name="android:paddingTop">10dp</item>
+    </style>
+
+    <style name="WidgetPreviewTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">41dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">#EAEAEC</item>
+        <item name="android:textSize">17.5sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="WidgetPreviewRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">31dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:drawableStart">@drawable/widget_preview_mark</item>
+        <item name="android:drawablePadding">4dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textColor">#EAEAEC</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+</resources>

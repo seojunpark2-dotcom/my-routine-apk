@@ -16,6 +16,14 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -49,24 +57,66 @@ import java.util.Locale
 
 internal fun Routine.selectPeriod(period: String): Routine {
     if (period == repeat) return this
-    val date = LocalDate.parse(start)
-    return when (period) {
-        "monthly" -> copy(repeat = period, mode = "date", choice = date.dayOfMonth)
-        "yearly" -> copy(repeat = period, mode = "month", choice = date.monthValue)
-        else -> copy(repeat = period, mode = "fixed", choice = 0)
-    }
+    return copy(repeat = period, mode = if (period == "daily") "fixed" else "any",
+        choice = 0, schedule = null, interval = Interval())
 }
 
 internal fun Routine.hasValidSchedule(): Boolean =
-    (end.isEmpty() || end >= start) && (repeat != "weekly" || mode == "any" || dayMask != 0)
+    (end.isEmpty() || end >= start) && validRecurrence() &&
+        (listOf(rule()) + additional).all { it.reachesDate(LocalDate.parse(start)) }
 
-private val periods = linkedMapOf("daily" to "매일", "weekly" to "매주", "monthly" to "매월", "yearly" to "매년")
+// A repeating sequence of Gregorian months always repeats after at most 400 years.
+private fun RepeatRule.reachesDate(first: LocalDate): Boolean {
+    val dates = schedule?.dates ?: when {
+        repeat != "monthly" || mode == "any" -> return true
+        mode == "week" -> setOf(1 + (choice - 1) * 7)
+        else -> setOf(choice.takeIf { it != 0 } ?: first.dayOfMonth)
+    }
+    if (dates.isEmpty() || 32 in dates) return true
+    val earliest = dates.min()
+    if (earliest <= 28) return true
+    val yearStep = if (repeat == "yearly") interval.every else 0
+    if (yearStep > 0) {
+        val months = requireNotNull(schedule).months
+        return (0 until 400).any { i ->
+            val year = first.year + i * yearStep
+            year <= 9999 && months.any { java.time.YearMonth.of(year, it).lengthOfMonth() >= earliest }
+        }
+    }
+    val month = java.time.YearMonth.from(first)
+    return (0 until 4800).any { i ->
+        val candidate = month.plusMonths(i * interval.every.toLong())
+        candidate.year <= 9999 && candidate.lengthOfMonth() >= earliest
+    }
+}
+
+internal fun needsDiscardPrompt(creating: Boolean, original: Routine, edited: Routine) =
+    !creating && original != edited
+
+// A new fixed rule must not take the key of an already recorded flexible period.
+internal fun Routine.shiftsRecordedPeriod(original: Routine, checks: Set<String>): Boolean {
+    if (additional.isEmpty() && original.additional.isEmpty()) return false
+    if (rule() == original.rule() && additional == original.additional && original.start == start) return false
+    val first = LocalDate.parse(original.start)
+    val periods = checks.asSequence().filter { it.startsWith("$id:") }.map { it.substringAfter(':') } +
+        original.counts.keys.asSequence()
+    return periods.any { key ->
+        val date = maxOf(first, LocalDate.parse(key))
+        val flexible = original.forDate(date).mode == "any"
+        original.completionKey(date) == "$id:$key" &&
+            (flexible != (forDate(date).mode == "any") || flexible && completionKey(date) != "$id:$key")
+    }
+}
+
+private val periods = linkedMapOf("daily" to "매일", "weekly" to "매주", "monthly" to "매달", "yearly" to "매년")
 
 @Composable
 private fun EditorHeader(draft: Routine, creating: Boolean, valid: Boolean, close: () -> Unit, save: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    val label = if (creating) "루틴 추가" else "루틴 수정"
+    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp), contentAlignment = Alignment.Center) {
+        if (draft.title.isBlank()) Text(label, color = ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
         val tint = ink
-        IconButton(close) {
+        IconButton(close, Modifier.align(Alignment.CenterStart)) {
             Canvas(Modifier.size(22.dp).semantics { contentDescription = "뒤로" }) {
                 val tip = Offset(size.width * .16f, center.y)
                 val width = 1.8.dp.toPx()
@@ -75,15 +125,15 @@ private fun EditorHeader(draft: Routine, creating: Boolean, valid: Boolean, clos
                 drawLine(tint, tip, Offset(center.x, size.height * .83f), width, StrokeCap.Round)
             }
         }
-        Spacer(Modifier.weight(1f))
-        Button(save, enabled = valid, colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = card),
+        if (draft.title.isNotBlank()) Button(save, Modifier.align(Alignment.CenterEnd).padding(end = 16.dp),
+            enabled = valid, colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = card),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(if (creating) "루틴 추가" else "루틴 수정", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(label, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
     }
-    Text(
-        "${periods[draft.repeat].orEmpty()} ${draft.title.ifBlank { "새 루틴" }}",
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
+    if (draft.title.isNotBlank()) Text(
+        "${draft.scheduleLabel()} ${draft.title}",
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 15.dp),
         color = Color(routineColors[draft.color.coerceIn(routineColors.indices)]),
         fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis
     )
@@ -98,13 +148,18 @@ private fun EditorSection(title: String) {
 private fun EditorSwitch(label: String, checked: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f).clickable { change(!checked) }.padding(vertical = 10.dp), color = ink, fontSize = 15.sp)
-        Switch(checked, change, modifier = Modifier.semantics { contentDescription = label }, colors = SwitchDefaults.colors(
-            checkedTrackColor = accent, checkedThumbColor = card, uncheckedTrackColor = card,
-            uncheckedThumbColor = muted, uncheckedBorderColor = muted
-        ), thumbContent = {
-            Text(if (checked) "✓" else "×", color = if (checked) accent else card, fontSize = 14.sp, lineHeight = 16.sp)
-        })
+        EditorToggle(label, checked, change)
     }
+}
+
+@Composable
+private fun EditorToggle(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+    Switch(checked, change, modifier = Modifier.semantics { contentDescription = label }, colors = SwitchDefaults.colors(
+        checkedTrackColor = accent, checkedThumbColor = card, uncheckedTrackColor = card,
+        uncheckedThumbColor = muted, uncheckedBorderColor = muted
+    ), thumbContent = {
+        Text(if (checked) "✓" else "×", color = if (checked) accent else card, fontSize = 14.sp, lineHeight = 16.sp)
+    })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -151,110 +206,252 @@ private fun EditorChip(label: String, selected: Boolean, click: () -> Unit) {
     }
 }
 
+private enum class Pick(val label: String, val size: Int, val columns: Int) {
+    MONTH("월 선택", 12, 4), DATE("날짜 선택", 32, 7), WEEK("주 선택", 5, 2), DAY("요일 선택", 7, 7);
+
+    fun labelAt(n: Int) = when (this) {
+        MONTH -> "${n}월"
+        DATE -> if (n == 32) "말일" else n.toString()
+        WEEK -> listOf("첫번째 주", "두번째 주", "세번째 주", "네번째 주", "마지막 주")[n - 1]
+        DAY -> days[n - 1]
+    }
+
+    fun values(s: Schedule): Set<Int> = when (this) {
+        MONTH -> s.months
+        DATE -> s.dates
+        WEEK -> s.weeks
+        DAY -> (1..7).filterTo(mutableSetOf()) { s.weekdays and (1 shl (it - 1)) != 0 }
+    }
+
+    fun apply(s: Schedule, values: Set<Int>) = when (this) {
+        MONTH -> s.copy(months = values)
+        DATE -> Schedule(months = s.months, dates = values)
+        WEEK -> s.copy(weeks = values, dates = emptySet())
+        DAY -> s.copy(weekdays = values.sumOf { 1 shl (it - 1) })
+    }
+
+    fun summary(s: Schedule): String {
+        val chosen = values(s).sorted()
+        if (chosen.isEmpty()) return label
+        return when (this) {
+            MONTH -> chosen.joinToString() + "월"
+            WEEK -> chosen.joinToString { labelAt(it).removeSuffix(" 주") } + if (s.weekdays == 0) " 주" else ""
+            else -> chosen.joinToString { labelAt(it) }
+        }
+    }
+}
+
 @Composable
-private fun RepeatControl(draft: Routine, target: Int, onTarget: (Int) -> Unit, update: (Routine) -> Unit) {
-    val start = LocalDate.parse(draft.start)
-    Column(Modifier.fillMaxWidth().animateContentSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
-        Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun PickCell(label: String, checked: Boolean, modifier: Modifier, round: Boolean, click: () -> Unit) {
+    val shape = if (round) CircleShape else RoundedCornerShape(10.dp)
+    Box(modifier.clip(shape).background(if (checked) accent else card)
+        .border(1.dp, if (checked) accent else muted.copy(.75f), shape)
+        .toggleable(checked, role = Role.Checkbox, onValueChange = { click() }), contentAlignment = Alignment.Center) {
+        Text(label, color = if (checked) card else muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChoiceSheet(pick: Pick, schedule: Schedule, dismiss: () -> Unit, confirm: (Schedule) -> Unit) {
+    var selected by remember(pick) { mutableStateOf(pick.values(schedule)) }
+    ModalBottomSheet(onDismissRequest = dismiss, containerColor = card,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = { Box(Modifier.padding(top = 9.dp, bottom = 12.dp).size(64.dp, 4.dp).background(muted.copy(.35f), CircleShape)) }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+            Text(pick.label, color = ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(26.dp))
+            (1..pick.size).chunked(pick.columns).forEach { values ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    values.forEach { n ->
+                        PickCell(pick.labelAt(n), n in selected, Modifier.weight(1f).height(46.dp), true) {
+                            selected = if (n in selected) selected - n else selected + n
+                        }
+                    }
+                    repeat(pick.columns - values.size) { Spacer(Modifier.weight(1f)) }
+                }
+                Spacer(Modifier.height(if (pick.columns == 7) 9.dp else 14.dp))
+            }
+            if (pick == Pick.DAY) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf("평일만" to (1..5).toSet(), "주말만" to setOf(6, 7)).forEach { (label, mask) ->
+                        PickCell(label, selected == mask, Modifier.weight(1f).height(46.dp), false) { selected = mask }
+                    }
+                }
+            }
+            Spacer(Modifier.height(38.dp))
+            Button({ if (selected.isEmpty()) dismiss() else confirm(pick.apply(schedule, selected)) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(52.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = card)) {
+                Text("확인", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun OptionLine(label: String, content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (label.isNotBlank()) Text(label, Modifier.padding(end = 6.dp),
+            color = if (label.startsWith("↳")) muted else ink, fontSize = 14.sp)
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically, content = content)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CountSheet(goal: Int, close: () -> Unit, save: (Int) -> Unit) {
+    val focus = remember { FocusRequester() }
+    var text by remember { mutableStateOf(if (goal == 1) "" else goal.toString()) }
+    val value = text.toIntOrNull() ?: 0
+    ModalBottomSheet(onDismissRequest = close, containerColor = card,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).imePadding().verticalScroll(rememberScrollState())) {
+            Text("주기 내 진행 횟수", color = ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth().height(158.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center) {
+                BasicTextField(text, { if (it.length <= 4 && it.all { c -> c in '0'..'9' }) text = it },
+                    Modifier.width(56.dp).focusRequester(focus).semantics { contentDescription = "진행 횟수" },
+                    singleLine = true, textStyle = TextStyle(color = ink, fontSize = 20.sp, textAlign = TextAlign.Center),
+                    cursorBrush = SolidColor(ink), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (value > 0) save(value) }),
+                    decorationBox = { field -> Column { field(); HorizontalDivider(color = ink) } })
+                Text("일 이상", color = ink, fontSize = 19.sp)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                TextButton({ save(1) }, Modifier.weight(1f).height(52.dp)) { Text("1회 (기본)", color = muted, fontSize = 17.sp) }
+                Button({ save(value) }, Modifier.weight(1f).height(52.dp), enabled = value > 0,
+                    colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = card)) {
+                    Text("확인", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            LaunchedEffect(Unit) { focus.requestFocus() }
+        }
+    }
+}
+
+@Composable
+private fun RuleControls(draft: Routine, update: (Routine) -> Unit) {
+    var picker by remember { mutableStateOf<Pick?>(null) }
+    var editCount by remember { mutableStateOf(false) }
+    var custom by remember { mutableStateOf(false) }
+    val schedule = draft.currentSchedule()
+    val month = schedule.months.isNotEmpty()
+    val week = schedule.weeks.isNotEmpty()
+    val date = schedule.dates.isNotEmpty()
+    val day = schedule.weekdays != 0
+    fun applyChoice(s: Schedule) = update(draft.withSchedule(s))
+    OptionLine("주기") {
+        periods.forEach { (period, label) ->
+            val chosen = draft.repeat == period
+            EditorChip(if (chosen) label else if (period == "monthly") "월" else label.takeLast(1), chosen) {
+                update(draft.selectPeriod(period))
+            }
+        }
+        val tint = if (draft.interval != Interval()) accent else muted
+        Box(Modifier.size(36.dp).clip(CircleShape).border(1.dp, tint.copy(.65f), CircleShape)
+            .semantics { contentDescription = "반복 주기 맞춤 설정" }.clickable { custom = true }, contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(16.dp)) {
+                val width = 1.5.dp.toPx()
+                drawRect(tint, Offset(0f, size.height * .14f), size.copy(height = size.height * .8f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width))
+                drawLine(tint, Offset(0f, size.height * .4f), Offset(size.width, size.height * .4f), width)
+                drawLine(tint, Offset(center.x, size.height), Offset(size.width * 1.12f, center.y), width * 2)
+            }
+        }
+    }
+    if (draft.repeat == "daily" && draft.interval == Interval()) OptionLine("") {
+        listOf("평일만" to 31, "주말만" to 96).forEach { (label, mask) ->
+            EditorChip(label, false) { update(draft.selectPeriod("weekly").withSchedule(Schedule(weekdays = mask))) }
+        }
+    }
+    if (!draft.interval.grouped && draft.repeat == "yearly") OptionLine("↳ 연중") {
+        EditorChip("연중 아무때나", !month && picker != Pick.MONTH) { applyChoice(Schedule()) }
+        EditorChip(Pick.MONTH.summary(schedule), month || picker == Pick.MONTH) { picker = Pick.MONTH }
+    }
+    if (!draft.interval.grouped && (draft.repeat == "monthly" || month)) OptionLine("↳ 월중") {
+        EditorChip("월중 아무때나", !week && !date && picker !in listOf(Pick.DATE, Pick.WEEK)) {
+            applyChoice(Schedule(months = schedule.months))
+        }
+        EditorChip(Pick.DATE.summary(schedule), picker == Pick.DATE || date && picker != Pick.WEEK) { picker = Pick.DATE }
+        EditorChip(Pick.WEEK.summary(schedule), picker == Pick.WEEK || week && picker != Pick.DATE) { picker = Pick.WEEK }
+    }
+    if (!draft.interval.grouped && (draft.repeat == "weekly" || week)) OptionLine("↳ 주중") {
+        EditorChip("주중 아무때나", !day && picker != Pick.DAY) { applyChoice(schedule.copy(weekdays = 0)) }
+        EditorChip(Pick.DAY.summary(schedule), day || picker == Pick.DAY) { picker = Pick.DAY }
+    }
+    if (draft.goal > 0 && !draft.copy(end = "", additional = emptyList()).hasValidSchedule()) Text("반복 간격과 날짜를 확인하세요. 선택한 달에 해당 날짜가 없어요.", color = accent, fontSize = 13.sp)
+    if (draft.mode == "any") {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { editCount = true },
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("주기 내 진행 횟수", Modifier.weight(1f), color = ink, fontSize = 14.sp)
+            Text("${draft.goal}회  ›", color = muted, fontSize = 15.sp)
+        }
+    }
+    if (draft.mode != "any" || draft.time.isNotEmpty() || draft.remind) EditorClock(draft, update)
+    if (editCount) CountSheet(draft.goal, { editCount = false }) {
+        update(draft.copy(goal = it))
+        editCount = false
+    }
+    picker?.let { pick -> ChoiceSheet(pick, schedule, { picker = null }) { applyChoice(it); picker = null } }
+    if (custom) IntervalSheet(draft, { custom = false }) { update(it); custom = false }
+}
+
+internal fun Routine.withRules(rules: List<RepeatRule>): Routine =
+    withRule(rules.first()).copy(additional = rules.drop(1))
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RepeatControl(draft: Routine, update: (Routine) -> Unit) {
+    val rules = listOf(draft.rule()) + draft.additional
+    var selected by remember { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxWidth().animateContentSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("반복 주기", Modifier.weight(1f), color = ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(periods[draft.repeat].orEmpty(), color = accent, fontSize = 15.sp)
+            if (rules.size == 1) Text(draft.scheduleLabel(), Modifier.widthIn(max = 260.dp), color = accent, fontSize = 15.sp)
+            else Text("반복 주기를 삭제하려면 스와이프하세요", color = muted, fontSize = 11.sp)
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("주기", Modifier.padding(end = 20.dp), color = ink, fontSize = 14.sp)
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                periods.forEach { (period, label) ->
-                    val chosen = draft.repeat == period
-                    EditorChip(if (chosen) label else label.takeLast(1), chosen) { update(draft.selectPeriod(period)) }
-                }
-            }
-        }
-        val modes = when (draft.repeat) {
-            "weekly" -> listOf("any" to "주중 아무때나", "fixed" to "요일 선택")
-            "monthly" -> listOf("any" to "월중 아무때나", "date" to "날짜 선택", "week" to "주 선택")
-            "yearly" -> listOf("any" to "연중 아무때나", "month" to "월 선택")
-            else -> emptyList()
-        }
-        if (modes.isNotEmpty()) {
-            val active = when {
-                draft.mode != "fixed" -> draft.mode
-                draft.repeat == "monthly" -> "date"
-                draft.repeat == "yearly" -> "month"
-                else -> "fixed"
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("↳ ${modes.first().second.substringBefore(' ')}", Modifier.padding(end = 8.dp), color = muted, fontSize = 13.sp)
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    modes.forEach { (mode, label) ->
-                        EditorChip(label, active == mode) {
-                            if (mode != active) {
-                                val choice = when (mode) {
-                                    "week" -> (start.dayOfMonth - 1) / 7 + 1
-                                    "date" -> start.dayOfMonth
-                                    "month" -> start.monthValue
-                                    else -> 0
-                                }
-                                update(draft.copy(mode = mode, choice = choice))
-                            }
+        rules.forEachIndexed { index, rule ->
+            val row = draft.withRule(rule)
+            if (rules.size > 1) {
+                key(index, rule, rules.size) {
+                    val swipe = rememberSwipeToDismissBoxState()
+                    LaunchedEffect(swipe.currentValue) {
+                        if (swipe.currentValue != SwipeToDismissBoxValue.Settled) {
+                            selected = (if (selected >= index) selected - 1 else selected).coerceAtLeast(0)
+                            update(draft.withRules(rules.filterIndexed { i, _ -> i != index }))
+                        }
+                    }
+                    SwipeToDismissBox(swipe, backgroundContent = {
+                        Box(Modifier.fillMaxSize().background(accent), contentAlignment = Alignment.Center) { Text("삭제", color = card) }
+                    }) {
+                        Row(Modifier.fillMaxWidth().background(card).clickable { selected = if (selected == index) -1 else index }
+                            .heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(row.scheduleLabel(), Modifier.weight(1f), color = accent, fontSize = 14.sp)
+                            Text(if (index == selected) "⌃" else "⌄", color = ink)
                         }
                     }
                 }
             }
-            if (active == "any") {
-                var editCount by remember { mutableStateOf(false) }
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { editCount = true },
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("주기 내 진행 횟수", Modifier.weight(1f), color = ink, fontSize = 14.sp)
-                    Text("${target}회  ›", color = muted, fontSize = 15.sp)
-                }
-                if (editCount) {
-                    var count by rememberSaveable { mutableStateOf(target.toString()) }
-                    val value = count.toIntOrNull() ?: 0
-                    AlertDialog(
-                        onDismissRequest = { editCount = false },
-                        title = { Text("주기 내 진행 횟수") },
-                        text = {
-                            OutlinedTextField(count, { text -> if (text.length <= 4 && text.all { it in '0'..'9' }) count = text },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true, suffix = { Text("회") }, isError = value !in 1..9999)
-                        },
-                        confirmButton = {
-                            TextButton({ onTarget(value); editCount = false }, enabled = value in 1..9999) { Text("확인") }
-                        },
-                        dismissButton = { TextButton({ editCount = false }) { Text("취소") } }
-                    )
-                }
-            } else if (active == "fixed") {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("평일만" to 31, "주말만" to 96, "매일" to 127).forEach { (label, mask) ->
-                        EditorChip(label, draft.dayMask == mask) { update(draft.copy(dayMask = mask)) }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    days.forEachIndexed { i, label ->
-                        val bit = 1 shl i
-                        EditorChip(label, draft.dayMask and bit != 0) { update(draft.copy(dayMask = draft.dayMask xor bit)) }
-                    }
-                }
-                if (draft.dayMask == 0) Text("요일을 하나 이상 선택하세요.", color = accent, fontSize = 13.sp)
-            } else if (active in listOf("date", "week", "month")) {
-                val count = when (active) { "week" -> 5; "month" -> 12; else -> 31 }
-                val chosen = draft.choice.takeIf { it > 0 } ?: if (active == "month") start.monthValue else start.dayOfMonth
-                val unit = when (active) { "week" -> "주"; "month" -> "월"; else -> "일" }
-                (1..count).chunked(6).forEach { values ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        values.forEach { number ->
-                            Box(Modifier.weight(1f).height(44.dp).padding(vertical = 4.dp).clip(CircleShape)
-                                .background(if (number == chosen) accent else line)
-                                .selectable(number == chosen, role = Role.RadioButton) { update(draft.copy(mode = active, choice = number)) },
-                                contentAlignment = Alignment.Center) {
-                                Text("$number$unit", color = if (number == chosen) card else ink, fontSize = 12.sp)
-                            }
-                        }
-                        repeat(6 - values.size) { Spacer(Modifier.weight(1f)) }
-                    }
+            if (index == selected || rules.size == 1) key(index) {
+                RuleControls(row) { changed ->
+                    update(draft.withRules(rules.toMutableList().apply { set(index, changed.rule()) }))
                 }
             }
+            if (index < rules.lastIndex) HorizontalDivider(color = line)
+        }
+    }
+    if (draft.additional.size < MAX_ADDITIONAL_RULES) {
+        HorizontalDivider(color = line)
+        Box(Modifier.fillMaxWidth().clickable {
+            selected = rules.size
+            update(draft.copy(additional = draft.additional + RepeatRule()))
+        }.height(52.dp), contentAlignment = Alignment.Center) {
+            Text("＋ 반복 주기 추가", fontSize = 15.sp, color = accent, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -297,10 +494,14 @@ private fun EditorClock(draft: Routine, update: (Routine) -> Unit) {
             val value = time.format(DateTimeFormatter.ofPattern(if (format24) "HH:mm" else "a h:mm", Locale.KOREAN))
             TextButton({ pickTime() }) { Text(value, color = accent) }
         }
-        Switch(time != null, { if (it) pickTime() else update(draft.copy(time = "", remind = false)) },
-            modifier = Modifier.semantics { contentDescription = "시간 지정" })
+        EditorToggle("시간 지정", time != null) { if (it) pickTime() else update(draft.copy(time = "", remind = false)) }
     }
-    if (time != null) EditorSwitch("알림 설정", draft.remind) { enabled ->
+    if (time == null && !draft.remind) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { pickTime() }, verticalAlignment = Alignment.CenterVertically) {
+            Text("알림 설정", Modifier.weight(1f), color = ink, fontSize = 15.sp)
+            Text("없음  ›", color = muted, fontSize = 15.sp)
+        }
+    } else EditorSwitch("알림 설정", draft.remind) { enabled ->
         if (enabled && Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -313,6 +514,7 @@ internal fun RoutineEditor(
     item: Routine,
     creating: Boolean,
     tags: List<String>,
+    checks: Set<String>,
     onSave: (Routine) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -326,9 +528,10 @@ internal fun RoutineEditor(
     val visible = remember { MutableTransitionState(false).apply { targetState = true } }
     val target = if (useGoal) goal.toIntOrNull() ?: 0 else 1
     val edited = draft.copy(goal = target)
-    val valid = draft.title.isNotBlank() && target in 1..9999 && draft.hasValidSchedule()
+    val conflict = !creating && edited.shiftsRecordedPeriod(item, checks)
+    val valid = draft.title.isNotBlank() && target in 1..9999 && edited.hasValidSchedule() && !conflict
     val close = {
-        if (edited != item) discard = true else visible.targetState = false
+        if (needsDiscardPrompt(creating, item, edited)) discard = true else visible.targetState = false
     }
     LaunchedEffect(visible.isIdle, visible.currentState) {
         if (visible.isIdle && !visible.currentState) {
@@ -347,27 +550,36 @@ internal fun RoutineEditor(
                     saving = true
                     visible.targetState = false
                 }
+                if (conflict) Text("이 주기는 기존 완료 기록과 겹칩니다. 다른 요일이나 별도 루틴을 선택하세요.",
+                    Modifier.padding(horizontal = 16.dp), color = accent, fontSize = 13.sp)
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 11.dp)) {
                         Row {
                             Text("루틴", color = ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Text(" *", color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextField(
+                            val style = TextStyle(color = ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            BasicTextField(
                                 value = draft.title,
                                 onValueChange = { if (it.length <= maxOf(item.title.length, 120)) draft = draft.copy(title = it) },
                                 modifier = Modifier.weight(1f).semantics { contentDescription = "루틴 이름" },
-                                singleLine = true,
-                                placeholder = { Text("책 읽기, 5km 러닝 등", color = muted) },
+                                singleLine = true, textStyle = style, cursorBrush = SolidColor(ink),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                colors = TextFieldDefaults.colors(focusedContainerColor = card, unfocusedContainerColor = card,
-                                    focusedTextColor = ink, unfocusedTextColor = ink, unfocusedIndicatorColor = muted),
-                                trailingIcon = {
-                                    if (draft.title.isNotEmpty()) IconButton(
-                                        { draft = draft.copy(title = "") },
-                                        Modifier.semantics { contentDescription = "루틴 이름 지우기" }
-                                    ) { Text("×", color = muted, fontSize = 22.sp) }
+                                decorationBox = { field ->
+                                    Column {
+                                        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Box(Modifier.weight(1f)) {
+                                                if (draft.title.isEmpty()) Text("책 읽기, 5km 러닝 등", style = style, color = muted)
+                                                field()
+                                            }
+                                            if (draft.title.isNotEmpty()) IconButton(
+                                                { draft = draft.copy(title = "") },
+                                                Modifier.semantics { contentDescription = "루틴 이름 지우기" }
+                                            ) { Text("×", color = muted, fontSize = 22.sp) }
+                                        }
+                                        HorizontalDivider(color = if (draft.title.isEmpty()) line else ink)
+                                    }
                                 }
                             )
                             Spacer(Modifier.width(10.dp))
@@ -391,7 +603,13 @@ internal fun RoutineEditor(
                         }
                     }
                     HorizontalDivider(thickness = 4.dp, color = line)
-                    RepeatControl(draft, target, { goal = it.toString(); useGoal = it > 1 }) { draft = it }
+                    RepeatControl(edited) {
+                        if (it.goal != target) {
+                            goal = it.goal.toString()
+                            useGoal = it.goal > 1
+                        }
+                        draft = it
+                    }
                     HorizontalDivider(thickness = 4.dp, color = line)
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                         EditorSwitch("빠른 기록", draft.quickNote) { draft = draft.copy(quickNote = it) }
@@ -415,18 +633,15 @@ internal fun RoutineEditor(
                             TextButton({ draft = draft.copy(end = "") }) { Text("종료일 해제", color = accent) }
                             if (draft.end < draft.start) Text("종료일이 시작일보다 빨라요.", color = accent, fontSize = 14.sp)
                         }
-                        Spacer(Modifier.height(14.dp))
-                        EditorClock(draft) { draft = it }
-                        EditorSection("메모")
-                        OutlinedTextField(
-                            value = draft.memo,
-                            onValueChange = { if (it.length <= maxOf(item.memo.length, 2000)) draft = draft.copy(memo = it) },
-                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "루틴 메모" },
-                            minLines = 3,
-                            maxLines = 8,
-                            placeholder = { Text("루틴에 대한 메모를 추가해 보세요.", color = muted) },
-                            shape = RoundedCornerShape(12.dp)
-                        )
+                        if (!creating && item.memo.isNotBlank()) {
+                            EditorSection("메모")
+                            OutlinedTextField(
+                                value = draft.memo,
+                                onValueChange = { if (it.length <= maxOf(item.memo.length, 2000)) draft = draft.copy(memo = it) },
+                                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "루틴 메모" },
+                                minLines = 3, maxLines = 8, shape = RoundedCornerShape(12.dp)
+                            )
+                        }
                         Spacer(Modifier.height(26.dp))
                     }
                 }

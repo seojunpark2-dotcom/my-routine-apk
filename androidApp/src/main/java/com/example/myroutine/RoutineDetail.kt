@@ -57,7 +57,7 @@ internal fun RoutineDetail(
     initialDate: LocalDate? = null,
 ) {
     val today = timelineToday()
-    val dates = remember(routine.id, routine.start, checks) { routine.recordedDates(checks) }
+    val dates = remember(routine, checks) { routine.recordedDates(checks) }
     var more by rememberSaveable { mutableStateOf(false) }
     val pager = rememberPagerState(initialPage = initialTab.coerceIn(0, 2)) { tabs.size }
     val scope = rememberCoroutineScope()
@@ -265,7 +265,7 @@ private fun RoutineProgress(routine: Routine, today: LocalDate, checks: Set<Stri
         value = withContext(Dispatchers.Default) {
             val schedule = routine.copy(status = "active")
             timelineStats(start, until, checks, routine.completionKey(today)) { date ->
-                if (schedule.occursOn(date)) schedule.completionKey(date) else null
+                schedule.timelineKey(date)
             }
         }
     }
@@ -315,10 +315,13 @@ private fun RoutineProgress(routine: Routine, today: LocalDate, checks: Set<Stri
                 }
             }
         }
-        if (routine.goal > 1) {
-            val units = result.done.toLong() * routine.goal + routine.counts.filterKeys {
+        if (routine.goal > 1 || routine.additional.any { it.goal > 1 }) {
+            val marked = if (routine.additional.isEmpty()) result.done.toLong() * routine.goal
+                else dates.filter { it in start..until }.sumOf { routine.forDate(it).goal.toLong() }
+            val units = marked + routine.counts.filterKeys {
                 val date = runCatching { LocalDate.parse(it) }.getOrNull()
-                date != null && date in start..until && routine.completionKey(date) !in checks
+                date != null && (date in start..until || date < start && routine.completionKey(start) == "${routine.id}:$date") &&
+                    "${routine.id}:$date" !in checks
             }.values.sumOf { it.toLong() }
             Row(Modifier.fillMaxWidth().background(card, shape).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("지금까지 총", Modifier.weight(1f), color = ink)
@@ -430,7 +433,8 @@ private fun RoutineRecords(
         val done = completion in checks
         val previousNote = routine.notes[key].orEmpty()
         var note by rememberSaveable(key) { mutableStateOf(previousNote) }
-        val previous = if (done) routine.goal else (routine.counts[period] ?: 0).coerceIn(0, routine.goal - 1)
+        val target = routine.forDate(date).goal
+        val previous = if (done) target else (routine.counts[period] ?: 0).coerceIn(0, target - 1)
         var count by rememberSaveable(key) { mutableIntStateOf(previous) }
         AlertDialog(onDismissRequest = { selected = null }, containerColor = card,
             title = { Text("${date.monthValue}월 ${date.dayOfMonth}일 기록", color = ink, fontSize = 19.sp) },
@@ -439,10 +443,10 @@ private fun RoutineRecords(
                     if (date <= today && (routine.occursOn(date) || done)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("완료", Modifier.weight(1f), color = ink)
-                            if (routine.goal > 1) {
+                            if (target > 1) {
                                 TextButton(onClick = { count-- }, enabled = count > 0) { Text("−") }
-                                Text("$count / ${routine.goal}", color = ink)
-                                TextButton(onClick = { count++ }, enabled = count < routine.goal) { Text("+") }
+                                Text("$count / ${target}", color = ink)
+                                TextButton(onClick = { count++ }, enabled = count < target) { Text("+") }
                             } else Switch(count > 0, onCheckedChange = { count = if (it) 1 else 0 })
                         }
                     }
@@ -454,11 +458,11 @@ private fun RoutineRecords(
                 val notes = if (note.isBlank()) routine.notes - key else routine.notes + (key to note)
                 val counts = when {
                     count == previous -> routine.counts
-                    count == 0 || count == routine.goal -> routine.counts - period
+                    count == 0 || count == target -> routine.counts - period
                     else -> routine.counts + (period to count)
                 }
                 if (notes != routine.notes || counts != routine.counts) onChange(routine.copy(notes = notes, counts = counts))
-                if (count != previous && done != (count == routine.goal)) onToggle(completion)
+                if (count != previous && done != (count == target)) onToggle(completion)
                 selected = null
             }) { Text("저장") } },
             dismissButton = { TextButton(onClick = { selected = null }) { Text("취소") } })

@@ -1,7 +1,5 @@
 package com.example.myroutine
 
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Context
 
 internal data class AppSettings(
@@ -55,10 +53,6 @@ internal fun android.content.SharedPreferences.writeDisplaySettings(value: AppSe
 }
 
 internal fun Context.saveSettings(value: AppSettings) {
-    val refreshWidget = readSettings().widgetTheme != value.widgetTheme
     settingsStore.writeDisplaySettings(value)
-    if (refreshWidget) {
-        val widgets = AppWidgetManager.getInstance(this)
-        RoutineWidget().onUpdate(this, widgets, widgets.getAppWidgetIds(ComponentName(this, RoutineWidget::class.java)))
-    }
+    refreshWidgets()
 }

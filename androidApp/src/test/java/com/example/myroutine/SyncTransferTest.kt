@@ -1,6 +1,8 @@
 package com.example.myroutine
 
 import android.content.SharedPreferences
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Status
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -8,6 +10,7 @@ import org.junit.Test
 import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutionException
 
 class SyncTransferTest {
     private val base = RoutineData(emptyList(), listOf(Todo("a", "산책", "2026-12-31")), emptySet())
@@ -24,6 +27,112 @@ class SyncTransferTest {
     private var remote = encodeData(base)
     private var calls = 0
     private var applies = 0
+
+    private fun firstConnection(createdId: String = "new-file", sameContent: Boolean = true,
+                                automatic: Boolean = false, indexed: Boolean = false) {
+        val guest = memoryPreferences().apply { edit().putRoutineData(checked).commit() }
+        val storage = SyncStorage(session) { if (it == guestFile) guest else bob }
+        if (!automatic) session.edit().remove("file").remove("email").remove("automatic").commit()
+        runBlocking {
+            storage.syncGoogle("alice@example.org", { req ->
+                when {
+                    req.path.startsWith("drive/v3/about") ->
+                        """{"user":{"emailAddress":"alice@example.org","permissionId":"alice"}}"""
+                    // The list index still has no entry, even after a successful POST.
+                    req.path.startsWith("drive/v2/files?") -> if (indexed)
+                        """{"items":[{"id":"new-file","etag":"etag"}]}""" else """{"items":[]}"""
+                    req.path == "drive/v2/files/new-file?fields=id,etag" ->
+                        """{"id":"new-file","etag":"etag"}"""
+                    req.method == "POST" -> {
+                        calls++
+                        assertTrue(bob.contains("pendingWrite"))
+                        val parts = requireNotNull(req.body).split("\r\n\r\n")
+                        remote = parts.last().substringBefore("\r\n--")
+                        JSONObject().put("id", createdId).toString()
+                    }
+                    req.path == "drive/v3/files/new-file?alt=media" ->
+                        if (sameContent) remote else encodeData(base)
+                    else -> error("Unexpected request")
+                }
+            }, session.getString("epoch", "")!!, checked, { checked }, { assertEquals(checked, it); applies++ },
+                copyGuest = !automatic, automatic = automatic)
+        }
+    }
+
+    @Test fun firstLoginReadsTheCreatedIdEvenBeforeItAppearsInTheList() {
+        firstConnection()
+        assertEquals(1, calls)
+        assertEquals(1, applies)
+        assertEquals(account, session.getString("file", null))
+        assertEquals(checked, bob.readRoutineData())
+        assertFalse(bob.needsSync(checked))
+    }
+
+    @Test fun aSecondSyncBeforeIndexingCannotCreateADuplicateFile() {
+        firstConnection()
+        firstConnection(automatic = true)
+        assertEquals("new-file", bob.getString("unlistedId", null))
+        firstConnection(automatic = true, indexed = true)
+        assertFalse(bob.contains("unlistedId"))
+        assertEquals(1, calls)
+        assertEquals(checked, bob.readRoutineData())
+        assertFalse(bob.needsSync(checked))
+    }
+
+    @Test fun retryAfterMismatchedReadbackUsesExistingFileId() {
+        assertThrows(DriveFailure::class.java) { firstConnection(sameContent = false) }
+        firstConnection()
+        assertEquals(1, calls)
+        assertEquals(account, session.getString("file", null))
+        assertFalse(bob.needsSync(checked))
+    }
+
+    @Test fun mismatchedReadbackDoesNotActivateTheAccountOrDiscardPendingData() {
+        val failure = assertThrows(DriveFailure::class.java) { firstConnection(sameContent = false) }
+        assertEquals(412, failure.code)
+        assertEquals(0, applies)
+        assertFalse(session.contains("file"))
+        assertTrue(bob.contains("pendingWrite"))
+        assertFalse(bob.contains("syncBase"))
+    }
+
+    @Test fun aCreatedFileIdCannotChangeTheReadbackPath() {
+        assertThrows(IllegalArgumentException::class.java) { firstConnection("../other") }
+        assertEquals(0, applies)
+        assertFalse(session.contains("file"))
+        assertTrue(bob.contains("pendingWrite"))
+    }
+
+    @Test fun unknownDriveErrorShowsItsCode() {
+        assertTrue(syncMessage(DriveFailure(503)).contains("503"))
+    }
+
+    @Test fun consentFailuresDoNotActivateSyncOrExposeRawGoogleDetails() {
+        for (code in listOf(10, 16, 12501)) {
+            val failure = ApiException(Status(code, "private"))
+            var message = ""
+            handleConsent<String>(false, { throw failure }, { fail() }, { message = it })
+            assertFalse(message.contains("private"))
+            assertEquals(code == 10, message.contains("10"))
+            assertEquals(code != 10, message.contains("취소"))
+            assertEquals(message, syncMessage(ExecutionException(failure)))
+        }
+    }
+
+    @Test fun onlyAnAcceptedConsentWithAResultEnablesSync() {
+        var message = ""
+        var count = 0
+        fun deliver(ok: Boolean, value: String?) =
+            handleConsent(ok, { value }, { count++ }, { message = it })
+        deliver(true, null)
+        assertTrue(message.contains("비어"))
+        deliver(false, null)
+        assertTrue(message.contains("취소"))
+        deliver(false, "unexpected")
+        assertEquals(0, count)
+        deliver(true, "approved")
+        assertEquals(1, count)
+    }
 
     // Run the real transfer, preferences journal and HTTP protocol with an in-memory endpoint.
     private fun sync(onUpload: () -> Unit = {}) {

@@ -81,33 +81,46 @@ internal class DriveStore(private val send: (DriveRequest) -> String, private va
     }
 
     // Drive v2 exposes the file's ETag for conditional media updates, including after edits by another phone.
-    private fun findFile(): File? {
+    private fun findFile(target: SharedPreferences): File? {
         val result = JSONObject(request("drive/v2/files?spaces=appDataFolder" +
             "&q=title%3D%27$FILE_NAME%27%20and%20trashed%3Dfalse&fields=items(id,etag),nextPageToken"))
         val files = result.optJSONArray("items") ?: JSONArray()
         if (result.has("nextPageToken") || files.length() > 1) throw DriveFailure(409)
-        if (files.length() == 0) return null
-        val entry = files.getJSONObject(0)
-        val id = entry.getString("id")
+        // Drive can serve a newly created file before its search index catches up.
+        // Pin its ID per account across launches, including interrupted readback.
+        val pendingId = target.getString("unlistedId", null)
+        val entry = if (files.length() == 0) {
+            if (pendingId == null) return null
+            require(pendingId.matches(Regex("[A-Za-z0-9_-]+")))
+            JSONObject(request("drive/v2/files/$pendingId?fields=id,etag"))
+        } else files.getJSONObject(0)
+        val id = entry.fileId()
+        if (pendingId != null && id != pendingId) throw DriveFailure(409)
         val etag = entry.getString("etag")
-        require(id.matches(Regex("[A-Za-z0-9_-]+")) && etag.isNotBlank())
+        require(etag.isNotBlank())
+        if (pendingId != null && files.length() == 1) target.edit().remove("unlistedId").apply()
         return File(id, etag)
     }
 
-    private fun read(file: File): String = request("drive/v3/files/${file.id}?alt=media")
+    private fun JSONObject.fileId(): String = requireNotNull(opt("id") as? String).also {
+        require(it.matches(Regex("[A-Za-z0-9_-]+")))
+    }
 
-    private fun create(data: String) {
+    private fun read(id: String): String = request("drive/v3/files/$id?alt=media")
+
+    private fun create(data: String): String {
         val boundary = UUID.randomUUID().toString()
         val metadata = JSONObject().put("name", FILE_NAME).put("parents", JSONArray().put("appDataFolder"))
         val payload = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n" +
             "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$data\r\n--$boundary--\r\n"
-        request("upload/drive/v3/files?uploadType=multipart&fields=id", "POST", payload,
+        val response = request("upload/drive/v3/files?uploadType=multipart&fields=id", "POST", payload,
             "multipart/related; boundary=$boundary")
+        return JSONObject(response).fileId()
     }
 
     fun sync(target: SharedPreferences, source: RoutineData, local: RoutineData, resolution: ConflictResolution): RoutineData {
-        val file = findFile()
-        val text = file?.let(::read)
+        val file = findFile(target)
+        val text = file?.id?.let(::read)
         val remote = text?.let(::decodeData)
         val ids = text?.let { receipts(JSONObject(it)) }.orEmpty()
         // Recover a completed upload even if a response, app process or foreground session was lost.
@@ -126,7 +139,7 @@ internal class DriveStore(private val send: (DriveRequest) -> String, private va
             mergeData(decodeData(it), local, requireNotNull(base), ConflictResolution.LOCAL)
         } ?: local
         val merged = if (remote == null) replayed else mergeData(base, replayed, remote, resolution)
-        if (findFile() != file) throw DriveFailure(412)
+        if (findFile(target) != file) throw DriveFailure(412)
         if (remote == merged) return merged
         val client = target.getString("driveClient", null) ?: UUID.randomUUID().toString()
         // Keep only each installation's most recent receipt. No device or Google identifiers are sent.
@@ -136,14 +149,16 @@ internal class DriveStore(private val send: (DriveRequest) -> String, private va
         checkActive()
         check(target.edit().putString("driveClient", client).putString("pendingWrite", data)
             .putString("pendingSource", encodeData(source)).commit())
-        if (file == null) {
-            create(data)
+        val updatedId = if (file == null) {
+            // A new file can be read by ID before it appears in a Drive list.
+            create(data).also { id -> check(target.edit().putString("unlistedId", id).commit()) }
         } else {
             request("upload/drive/v2/files/${file.id}?uploadType=media&fields=id",
                 "PUT", data, etag = file.etag)
+            if (findFile(target)?.id != file.id) throw DriveFailure(412)
+            file.id
         }
-        val updated = findFile() ?: throw DriveFailure(412)
-        if (decodeData(read(updated)) != merged) throw DriveFailure(412)
+        if (decodeData(read(updatedId)) != merged) throw DriveFailure(412)
         return merged
     }
 

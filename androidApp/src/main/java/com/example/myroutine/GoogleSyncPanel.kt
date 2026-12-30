@@ -38,24 +38,46 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
+import java.util.concurrent.ExecutionException
 
 internal fun syncMessage(error: Exception): String = when (error) {
     is LocalDataChanged -> "기록이 변경됐어요. 최신 기록을 확인하고 다시 시도해 주세요."
-    is DriveFailure -> when (error.code) {
+    is DriveFailure -> "Drive (HTTP ${error.code}) " + when (error.code) {
+        400 -> "Drive 요청 형식을 확인해야 해요. 오류 코드를 앱 개발자에게 알려 주세요."
         401 -> "인증이 만료됐어요. 다시 로그인해 주세요."
-        403 -> "Drive 접근 권한과 저장 공간을 확인해 주세요."
+        403 -> "Drive 앱 데이터 권한과 저장 공간을 확인해 주세요."
         409 -> "Drive에 같은 이름의 파일이 여러 개 있어 동기화를 중단했어요."
         404, 412 -> "다른 기기에서 변경했어요. 잠시 후 다시 동기화해 주세요."
+        429 -> "요청이 많아요. 잠시 후 다시 동기화해 주세요."
         else -> "Drive에 연결하지 못했어요. 잠시 후 다시 시도해 주세요."
     }
-    is ApiException -> when (error.statusCode) {
-        7 -> "인터넷 연결을 확인해 주세요."
-        10 -> "Google 로그인 설정을 확인해야 해요. 앱 서명과 OAuth 등록 정보를 확인해 주세요."
-        16, 12501 -> "로그인을 취소했어요."
-        else -> "Google 로그인을 완료하지 못했어요. Google Play 서비스를 확인해 주세요."
-    }
+    is ApiException -> googleStatusMessage(error.statusCode)
+    is ExecutionException -> (error.cause as? ApiException)?.let { googleStatusMessage(it.statusCode) }
+        ?: "Google 계정 연결을 확인하고 다시 시도해 주세요."
     is IOException -> "인터넷 연결을 확인하고 다시 시도해 주세요."
     else -> "데이터를 확인할 수 없어 동기화를 중단했어요."
+}
+
+private fun googleStatusMessage(code: Int): String = when (code) {
+    16, 12501 -> "로그인을 취소했어요."
+    7 -> "Google 오류 $code · 인터넷 연결을 확인해 주세요."
+    10 -> "Google 오류 $code · 앱 서명과 OAuth 등록 정보를 확인해야 해요. 앱 개발자에게 알려 주세요."
+    else -> "Google 오류 $code · Google Play 서비스를 확인한 뒤 다시 로그인해 주세요."
+}
+
+// Even a failed activity can carry a specific Google status. Never authorize a canceled result.
+internal fun <T : Any> handleConsent(
+    accepted: Boolean, read: () -> T?, authorize: (T) -> Unit, finish: (String) -> Unit
+) {
+    val result = try { read() } catch (error: Exception) {
+        finish(syncMessage(error))
+        return
+    }
+    when {
+        !accepted -> finish("Google 연결을 취소했어요.")
+        result == null -> finish("Google 응답이 비어 있어요. 다시 로그인해 주세요.")
+        else -> authorize(result)
+    }
 }
 
 private enum class SyncDialog { FIRST_SYNC, CONFLICT, RESTORE, LOGOUT }
@@ -111,13 +133,10 @@ internal fun GoogleSyncPanel(data: RoutineData, onApply: (RoutineData) -> Unit) 
         }
     }
 
-    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-        if (it.resultCode != Activity.RESULT_OK || it.data == null) finish("Google 연결을 취소했어요.")
-        else try {
-            authorized(Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(it.data))
-        } catch (error: Exception) {
-            finish(syncMessage(error))
-        }
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { response ->
+        handleConsent(response.resultCode == Activity.RESULT_OK, {
+            response.data?.let { Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(it) }
+        }, ::authorized, ::finish)
     }
 
     fun authorize(email: String, choice: ConflictResolution = ConflictResolution.ASK) {
@@ -195,9 +214,8 @@ internal fun GoogleSyncPanel(data: RoutineData, onApply: (RoutineData) -> Unit) 
         if (account != null && backup) TextButton(enabled = !busy, onClick = { dialog = SyncDialog.RESTORE }) {
             Text("동기화 전 기록 복원")
         }
-        if (message.isNotEmpty() || warning.isNotBlank()) {
-            Text(warning.ifBlank { message }, style = MaterialTheme.typography.bodySmall)
-        }
+        if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall)
+        if (warning.isNotBlank() && warning != message) Text(warning, style = MaterialTheme.typography.bodySmall)
     }
 
     dialog?.let { prompt ->

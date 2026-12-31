@@ -100,6 +100,15 @@ Remove-Item Env:ROUTINE_FUTURE_UNTIL
 
 ## 배포 이력
 
+### 1.8.2
+
+2026-12-31에 게시한 PATCH 업데이트입니다. 루틴과 할 일 위젯에서 체크박스를 누르면 그 자리에서 종이 조각 26개가 약 0.66초 동안 퍼졌다가 사라집니다. 루틴은 지정한 색, 할 일은 주황색을 사용합니다. 체크를 해제할 때는 효과가 나타나지 않습니다. 위젯 가장자리에서는 일부 조각이 잘릴 수 있고, 조각이 회전하고 뒤집히는 속도는 앱과 조금 다릅니다.
+
+- `com.example.myroutine` · versionCode 13 · 1.8.1과 같은 서명입니다. [소스 커밋](https://github.com/seojunpark2-dotcom/my-routine-apk/commit/3d0ed6d795ffec1d20e7939288bf0b3102a95b01)에서 빌드했습니다.
+- JVM 테스트 151건과 Python 테스트 35건이 통과했습니다. Android Lint 오류 0건, 경고 40건입니다. 삼성 실물폰에서 예시 데이터로 두 위젯의 완료와 해제, 정렬을 끈 루틴, 빠른 연속 입력, 할 일 104개가 있는 목록을 확인했습니다. 다른 런처와 API 26~30은 실기기에서 검증하지 않았습니다.
+- [릴리스의 APK와 체크섬](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/tag/v1.8.2-debug)을 내려받아 확인했습니다. [한글 파일명 ZIP](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.8.2-debug/my-routine-1.8.2.zip) 안의 `나의 루틴 - 1.8.2.apk`도 직접 다운로드 파일과 동일합니다.
+- `my-routine-1.8.2.apk` SHA256은 `7b8bc1a76c758c6e221168f884168c3c9438e9702bec5fa0b687b7c331070bb3`입니다.
+
 ### 1.8.1
 
 2026-12-31에 게시한 PATCH 업데이트입니다. 할 일 위젯의 정렬을 홈과 맞췄습니다. 두 위젯에서 체크와 해제로 순서가 바뀌면 항목이 홈과 같은 0.25초 곡선을 따라 이동합니다. 움직이는 동안 같은 자리를 다시 눌러도 다른 항목이 완료되지 않도록 했습니다.

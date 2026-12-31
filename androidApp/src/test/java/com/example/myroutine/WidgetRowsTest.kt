@@ -17,11 +17,71 @@ class WidgetRowsTest {
             task.copy(id = "later", date = "2027-01-02")
         ), setOf("todo:done", "todo:past"))
         assertEquals(listOf(
-            WidgetRow("todo:done", "전화", true, null, "14:00", 1, 1),
-            WidgetRow("todo:t", "전화", false, null, "14:00", 0, 1)
+            WidgetRow("todo:t", "전화", false, null, "14:00", 0, 1),
+            WidgetRow("todo:done", "전화", true, null, "14:00", 1, 1)
         ), data.widgetRows(true, today, completedLast = true))
         assertSame(data, data.setWidgetChecked(true, today, "todo:past", false))
         assertSame(data, data.setWidgetChecked(true, today, "todo:later", true))
+    }
+
+    @Test fun tasksAlwaysMoveBehindUnfinishedOnesAndReturnToManualOrder() {
+        val tasks = listOf("c", "a", "b", "d").map { task.copy(id = it, date = today.toString()) }
+        val data = RoutineData(emptyList(), tasks, setOf("todo:a"))
+        for (setting in listOf(true, false)) {
+            fun order(d: RoutineData) = d.widgetRows(true, today, setting).map { it.key.substringAfter(':') }
+            assertEquals(listOf("c", "b", "d", "a"), order(data))
+            val done = data.setWidgetChecked(true, today, "todo:c", true)
+            assertEquals(listOf("b", "d", "c", "a"), order(done))
+            assertEquals(tasks, done.todos)
+            assertEquals(order(data), order(done.setWidgetChecked(true, today, "todo:c", false)))
+        }
+    }
+
+    @Test fun keepTheSameAdapterEvenWhenEveryItemMoves() {
+        assertTrue(inlineWidgetRows(0))
+        assertTrue(inlineWidgetRows(25))
+        assertFalse(inlineWidgetRows(26))
+        assertFalse(inlineWidgetRows(101))
+        val motion = WidgetSlide(0, 24)
+        assertTrue((0..24).sumOf { 1 + motion.layers(it).size } <= 100)
+    }
+
+    @Test fun travellingCellsCannotCheckAnotherItemEvenWhenBoundLate() {
+        for (todos in listOf(true, false)) {
+            assertSame(WidgetTap.Settle, widgetTap("settle", todos, null, null, null, null))
+            assertSame(WidgetTap.Settle, widgetTap("settle", todos, "neighbour", true, "active", today.toString()))
+            assertSame(WidgetTap.Home, widgetTap("home", todos, null, null, null, null))
+        }
+    }
+
+    @Test fun bothWidgetsMoveOneRowAcrossItsNeighboursAndReverseOnUndo() {
+        val ids = listOf("a", "c", "d", "b", "e")
+        val data = RoutineData(ids.map { routine.copy(id = it) }, ids.map { task.copy(id = it) }, emptySet())
+        for (todos in listOf(false, true)) {
+            val rows = data.widgetRows(todos, today, true)
+            val key = rows[1].key
+            val done = data.setWidgetChecked(todos, today, key, true)
+            val after = done.widgetRows(todos, today, true)
+            val down = requireNotNull(widgetSlide(rows, after, key))
+            assertEquals(WidgetSlide(1, 4), down)
+            assertTrue(down.layers(0).isEmpty())
+            assertEquals(listOf(WidgetLayer(1, -1), WidgetLayer(4, 3)), down.layers(1))
+            assertEquals(listOf(WidgetLayer(2, -1), WidgetLayer(1, -1), WidgetLayer(4, 3)), down.layers(2))
+            assertEquals(listOf(WidgetLayer(3, -1), WidgetLayer(4, 3)), down.layers(4))
+            val undone = done.setWidgetChecked(todos, today, key, false).widgetRows(todos, today, true)
+            val up = requireNotNull(widgetSlide(after, undone, key))
+            assertEquals(WidgetSlide(4, 1), up)
+            assertEquals(listOf(WidgetLayer(3, 1), WidgetLayer(4, 1), WidgetLayer(1, -3)), up.layers(3))
+            assertTrue(up.layers(5).isEmpty())
+            assertNull(widgetSlide(rows, rows, key))
+            val last = rows.last().key
+            val unchangedOrder = data.setWidgetChecked(todos, today, last, true).widgetRows(todos, today, true)
+            assertNull(widgetSlide(rows, unchangedOrder, last))
+            assertNull(widgetSlide(emptyList(), after, key))
+            assertNull(widgetSlide(rows, after, "absent"))
+            assertNull(widgetSlide(rows, after.reversed(), key))
+            if (!todos) assertNull(widgetSlide(rows, done.widgetRows(false, today, false), key))
+        }
     }
 
     @Test fun checkingAnOverdueTaskRecordsTodayOnceAndUndoKeepsItDueToday() {
@@ -96,6 +156,28 @@ class WidgetRowsTest {
         val data = RoutineData(listOf(row), emptyList(), emptySet())
         assertEquals(WidgetRow("r:2027-01-01", "산책", false, 3, "08:30", 1, 2),
             data.widgetRows(false, today, false).single())
+    }
+
+    @Test fun animateOnlyAcceptedWritesFromTheExactPreChangeSnapshot() {
+        for (todos in listOf(true, false)) {
+            val original = RoutineData(listOf(routine), listOf(task), emptySet())
+            val prefs = memoryPreferences().apply { edit().putRoutineData(original).apply() }
+            val key = original.widgetRows(todos, today, true).single().key
+            val action = WidgetCheck("active", today.toString(), todos, key, true)
+            val snapshots = mutableListOf<RoutineData>()
+            fun apply(check: WidgetCheck) = check.applyTo(prefs, "active", today) { before ->
+                assertEquals(prefs.readRoutineData(), before)
+                snapshots.add(before)
+            }
+            assertNull(apply(action.copy(epoch = "old")))
+            assertNull(apply(action.copy(day = today.minusDays(1).toString())))
+            assertTrue(snapshots.isEmpty())
+            val done = requireNotNull(apply(action))
+            assertNull(apply(action))
+            assertEquals(listOf(original), snapshots)
+            assertNotNull(apply(action.copy(checked = false)))
+            assertEquals(listOf(original, done), snapshots)
+        }
     }
 
     @Test fun staleSessionAndYesterdayCannotWriteOrReplayAWidgetClick() {

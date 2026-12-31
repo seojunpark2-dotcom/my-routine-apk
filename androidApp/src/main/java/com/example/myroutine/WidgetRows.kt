@@ -17,7 +17,7 @@ internal fun RoutineData.widgetRows(todos: Boolean, today: LocalDate, completedL
     if (todos) return tasksFor(today, today).map { task ->
         val done = task.key in checks
         WidgetRow(task.key, task.title, done, null, task.time, if (done) 1 else 0, 1)
-    }
+    }.homeOrder(completedLast = true) { it.checked }
     val rows = routines.mapNotNull { routine ->
         if (!routine.occursOn(today)) return@mapNotNull null
         val key = routine.completionKey(today)
@@ -27,7 +27,33 @@ internal fun RoutineData.widgetRows(todos: Boolean, today: LocalDate, completedL
             else (routine.counts[key.substringAfter(':')] ?: 0).coerceIn(0, rule.goal - 1)
         WidgetRow(key, routine.title, done, routine.color, rule.time, count, rule.goal, routine.deadline(today))
     }
-    return if (completedLast) rows.sortedBy { it.checked } else rows
+    return rows.homeOrder(completedLast) { it.checked }
+}
+
+internal data class WidgetLayer(val index: Int, val delta: Int)
+
+// Budget for the static cell and up to three moving layers. Don't swap adapters mid-slide.
+internal fun inlineWidgetRows(count: Int) = count <= 100 / 4
+
+internal data class WidgetSlide(val from: Int, val to: Int) {
+    // Each ListView cell clips its own slice of the incoming, outgoing and travelling rows.
+    // Indices refer to the final list. Draw the tapped row last, above its neighbours.
+    fun layers(slot: Int): List<WidgetLayer> = buildList {
+        if (slot !in minOf(from, to)..maxOf(from, to)) return@buildList
+        val step = if (to > from) 1 else -1
+        if (slot != to) add(WidgetLayer(slot, -step))
+        if (slot != from) add(WidgetLayer(slot - step, -step))
+        add(WidgetLayer(to, to - from))
+    }
+}
+
+internal fun widgetSlide(previous: List<WidgetRow>, current: List<WidgetRow>, key: String): WidgetSlide? {
+    if (previous.size != current.size) return null
+    val from = previous.indexOfFirst { it.key == key }
+    val to = current.indexOfFirst { it.key == key }
+    if (from < 0 || to < 0 || from == to || previous[from].checked == current[to].checked) return null
+    if (previous.indices.any { previous[it].key != current[projectedSlot(it, from, to)].key }) return null
+    return WidgetSlide(from, to)
 }
 
 internal fun RoutineData.setWidgetChecked(todos: Boolean, today: LocalDate, key: String, checked: Boolean): RoutineData {

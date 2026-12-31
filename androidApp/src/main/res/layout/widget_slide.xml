@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <!-- One accessible, tappable final row. Only the painted copies travel. -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:alpha="0">
+        <include layout="@layout/widget_row" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_layers"
+        android:layout_width="match_parent"
+        android:layout_height="37dp"
+        android:importantForAccessibility="noHideDescendants" />
+</FrameLayout>

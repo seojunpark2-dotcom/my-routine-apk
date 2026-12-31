@@ -5,8 +5,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -212,6 +210,13 @@ class MainActivity : ComponentActivity() {
         var extras by remember { mutableStateOf(readTags()) }
         var detailId by rememberSaveable { mutableStateOf<String?>(null) }
         val snapshot = data()
+        val revision = widgetRevision
+        fun reorder(move: RowOrder) {
+            val applied = snapshot.applyOrderIfCurrent(move, data(), entrySession, epoch,
+                loadedPrefs === prefs, revision, prefs.getLong(WIDGET_REVISION, 0L),
+                ::refreshSession, ::applyData)
+            if (!applied) stale = true
+        }
         val today = timelineToday()
         LaunchedEffect(widgetAction) {
             if (widgetAction == null) return@LaunchedEffect
@@ -252,10 +257,10 @@ class MainActivity : ComponentActivity() {
                                     replaceTodo(task.completedOn(selected),persist=false)
                                 }
                                 toggle(task.key)
-                            }, { sheet=it }, widgetRequested = widgetAction != null && selected == today,
+                            }, { sheet=it }, ::reorder, widgetRequested = widgetAction != null && selected == today,
                             widgetAdd = widgetAction == WidgetAction.ADD_TODO,
                             onWidgetHandled = { widgetAction = null })
-                        1 -> TodoListScreen(snapshot, today)
+                        1 -> TodoListScreen(snapshot, today, ::reorder)
                         2 -> TimelinePage(snapshot.routines,snapshot.checks,::change,::edit,{ removing=it },::toggle,{ sheet="tags" })
                         else -> ProfilePage(snapshot,::acceptSync,{ sheet="import" },settings,onSettings,{ sheet="sort" })
                     }
@@ -351,32 +356,24 @@ class MainActivity : ComponentActivity() {
 
     }
 
-    @Composable private fun TodoListScreen(snapshot: RoutineData, today: LocalDate) {
+    @Composable private fun TodoListScreen(snapshot: RoutineData, today: LocalDate, reorder: (RowOrder) -> Unit) {
         var detailId by remember { mutableStateOf<String?>(null) }
         val groups = snapshot.incompleteGroups(today)
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        LazyTaskList(groups, snapshot, reorder, header = {
             item { Text("할일목록", color = ink, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
             if (groups.isEmpty()) item { Text("미완료 할 일이 없어요", color = Color.Gray) }
-            groups.forEach { (date, tasks) ->
-                item(key = "date:$date") {
-                    val day = "${date.monthValue}월 ${date.dayOfMonth}일 (${days[date.dayOfWeek.value - 1]})"
-                    Text(if (date == today) "오늘 · $day" else "${date.year}년 $day",
-                        color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                }
-                items(tasks, key = { it.key }) { todo ->
-                    SectionCard {
-                        ChecklistRow(todo.title, false, accent, {
-                            if (todo.date != date.toString()) {
-                                replaceTodo(todo.completedOn(date), persist = false)
-                            }
-                            toggle(todo.key)
-                        }, "할 일 상세", clockText(todo.time)) { detailId = todo.id }
+        }, dayHeader = { date ->
+            val day = "${date.monthValue}월 ${date.dayOfMonth}일 (${days[date.dayOfWeek.value - 1]})"
+            Text(if (date == today) "오늘 · $day" else "${date.year}년 $day",
+                color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }) { date, todo ->
+            SectionCard {
+                ChecklistRow(todo.title, false, accent, {
+                    if (todo.date != date.toString()) {
+                        replaceTodo(todo.completedOn(date), persist = false)
                     }
-                }
+                    toggle(todo.key)
+                }, "할 일 상세", clockText(todo.time)) { detailId = todo.id }
             }
         }
         TodoDetails(detailId, today) { detailId = null }

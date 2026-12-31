@@ -221,7 +221,7 @@ internal fun GoogleSyncPanel(data: RoutineData, onApply: (RoutineData) -> Unit) 
     dialog?.let { prompt ->
         val (description, label) = when (prompt) {
             SyncDialog.FIRST_SYNC -> "$pending 계정의 루틴, 할 일, 메모와 완료 기록을 Google Drive 앱 전용 공간과 동기화합니다. 앱을 열거나 기록을 변경하면 자동으로 동기화하며 내 정보에서 끌 수 있어요." to "동의하고 시작"
-            SyncDialog.CONFLICT -> "양쪽에서 같은 항목을 변경했어요. 충돌한 항목에만 어느 쪽 변경을 적용할까요? 삭제한 항목도 포함됩니다." to "이 기기"
+            SyncDialog.CONFLICT -> "두 기기에서 같은 항목이나 목록 순서를 다르게 바꿨어요. 삭제를 포함해 충돌한 부분은 어느 쪽을 따를까요?" to "이 기기"
             SyncDialog.RESTORE -> "직전 동기화로 변경되기 전의 기기 기록을 불러옵니다. 현재 기록은 복원본으로 남으며, 자동 동기화는 꺼집니다." to "복원"
             SyncDialog.LOGOUT -> "계정 기록은 이 기기에 따로 보관하고 로그인 전 기록으로 돌아갑니다." to "로그아웃"
         }

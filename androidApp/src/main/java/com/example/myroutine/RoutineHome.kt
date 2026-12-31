@@ -87,7 +87,7 @@ internal fun RoutineHome(
     select: (LocalDate)->Unit, addTodo: (Todo)->Unit, showTodo: (String)->Unit,
     addRoutine: ()->Unit, edit: (Routine)->Unit, delete: (Routine)->Unit,
     change: (Routine)->Unit, toggle: (String)->Unit, checkTask: (Todo)->Unit, organize: (String)->Unit,
-    widgetRequested: Boolean, widgetAdd: Boolean, onWidgetHandled: () -> Unit,
+    reorder: (RowOrder) -> Unit, widgetRequested: Boolean, widgetAdd: Boolean, onWidgetHandled: () -> Unit,
 ) {
     val settings = LocalSettings.current
     var layout by rememberSaveable { mutableIntStateOf(0) }
@@ -172,14 +172,12 @@ internal fun RoutineHome(
                         AnimatedVisibility(expanded,enter=expandVertically(expandFrom=Alignment.Top)+fadeIn(),exit=shrinkVertically(shrinkTowards=Alignment.Top)+fadeOut()) {
                             Column {
                                 InlineTodoEntry(entry, today, settings.assignDate, addTodo)
-                                tasks.forEach { task ->
+                                OrderSection(tasks, Todo::id, true, data, scroll, reorder) { _, task ->
                                     HorizontalDivider(Modifier.padding(horizontal=16.dp),color=line)
-                                    key(task.id) {
-                                        CheckLine(task.title,task.key in data.checks,accent,clockText(task.time), { origin ->
-                                            feedback.record(task.key,origin,accent,task.key !in data.checks)
-                                            checkTask(task)
-                                        }, {showTodo(task.id)})
-                                    }
+                                    CheckLine(task.title,task.key in data.checks,accent,clockText(task.time), { origin ->
+                                        feedback.record(task.key,origin,accent,task.key !in data.checks)
+                                        checkTask(task)
+                                    }, {showTodo(task.id)})
                                 }
                             }
                         }
@@ -218,23 +216,16 @@ internal fun RoutineHome(
                             .clip(RoundedCornerShape(if(layout==0) 23.dp else 0.dp))
                             .background(if(layout==0) card else Color.Transparent).padding(vertical=5.dp).animateContentSize()) {
                             Header(title,all.count(::done),all.size,null) {}
-                            if(layout==0) visible.forEachIndexed { pos,r ->
-                                key(r.id) {
-                                    Column(Modifier.slideOnReorder()) {
-                                        if(pos>0) HorizontalDivider(Modifier.padding(horizontal=16.dp),color=line)
-                                        CheckLine(r.title,done(r),r.tint,r.homeDeadline(date).ifBlank { clockText(r.forDate(date).time) },
-                                            { complete(r,it) },{options=r.id})
-                                    }
-                                }
-                            } else {
-                                val cols=if(layout==2 || (layout==1 && all.all { it.flexible(date) })) 2 else 1
-                                visible.chunked(cols).forEach { pair ->
-                                    Row(Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=4.dp), horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-                                        pair.forEach { r ->
-                                            RoutineTile(r,date,data.checks,layout,Modifier.weight(1f),{complete(r,it)},{options=r.id})
-                                        }
-                                        if(pair.size<cols) Spacer(Modifier.weight(1f))
-                                    }
+                            val cols=if(layout==2 || (layout==1 && all.all { it.flexible(date) })) 2 else 1
+                            OrderSection(visible, Routine::id, false, data, scroll, reorder,
+                                split = if (settings.completedLast) visible.count { !done(it) } else visible.size,
+                                tiles = layout != 0, columns = cols) { pos, r ->
+                                if (layout == 0) {
+                                    if(pos>0) HorizontalDivider(Modifier.padding(horizontal=16.dp),color=line)
+                                    CheckLine(r.title,done(r),r.tint,r.homeDeadline(date).ifBlank { clockText(r.forDate(date).time) },
+                                        { complete(r,it) },{options=r.id})
+                                } else {
+                                    RoutineTile(r,date,data.checks,layout,Modifier.fillMaxWidth(),{complete(r,it)},{options=r.id})
                                 }
                             }
                         }

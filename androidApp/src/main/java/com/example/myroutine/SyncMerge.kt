@@ -5,18 +5,56 @@ import java.time.LocalDate
 internal class SyncConflict : Exception()
 internal enum class ConflictResolution { ASK, LOCAL, REMOTE }
 
+// Only IDs present on all three sides can show a change in relative order.
+private fun mergedOrder(
+    before: Set<String>, here: Set<String>, there: Set<String>, resolution: ConflictResolution
+): List<String> {
+    val shared = before intersect here intersect there
+    val original = shared.toList()
+    val local = here.filter { it in shared }
+    val remote = there.filter { it in shared }
+    val order = when {
+        local == original -> remote
+        remote == original || local == remote -> local
+        resolution == ConflictResolution.LOCAL -> local
+        resolution == ConflictResolution.REMOTE -> remote
+        else -> throw SyncConflict()
+    }
+    // Preserve each gap between shared rows. Local additions come first in a tie.
+    val additions = mutableMapOf<Int, MutableList<String>>()
+    val seen = hashSetOf<String>()
+    for (side in listOf(here, there)) {
+        var slot = 0
+        for (id in side) {
+            if (id in shared) slot++
+            else if (seen.add(id)) additions.getOrPut(slot) { mutableListOf() }.add(id)
+        }
+    }
+    return buildList {
+        order.forEachIndexed { slot, id ->
+            addAll(additions[slot].orEmpty())
+            add(id)
+        }
+        addAll(additions[order.size].orEmpty())
+    }
+}
+
 internal fun <T : Any> mergeRows(
     base: List<T>, local: List<T>, remote: List<T>,
     resolution: ConflictResolution = ConflictResolution.ASK,
     localChanges: Set<String> = emptySet(), remoteChanges: Set<String> = emptySet(),
+    ordered: Boolean = false,
     key: (T) -> String
 ): List<T> {
     fun index(items: List<T>) = items.associateBy(key).also { require(it.size == items.size) }
     val before = index(base)
     val here = index(local)
     val there = index(remote)
-    // Preserve inserted positions when another phone changed the order.
-    val ids = if (before.keys.toList() == here.keys.toList()) there.keys + here.keys else here.keys + there.keys
+    val ids = when {
+        ordered -> mergedOrder(before.keys, here.keys, there.keys, resolution)
+        before.keys.toList() == here.keys.toList() -> there.keys + here.keys
+        else -> here.keys + there.keys
+    }
     return ids.mapNotNull { id ->
         when {
             here[id] == there[id] -> here[id]
@@ -74,7 +112,7 @@ internal fun mergeData(
         mergeRows(old.entries.toList(), a.entries.toList(), b.entries.toList(), resolution) { it.key }
             .associate { it.key to it.value }
     val routines = mergeRows(metadata(base?.routines.orEmpty()), metadata(local.routines), metadata(remote.routines),
-        resolution, changedRoutines(local), changedRoutines(remote)) { it.id }.map { item ->
+        resolution, changedRoutines(local), changedRoutines(remote), ordered = true) { it.id }.map { item ->
         val old = existing[item.id]
         val a = left[item.id]
         val b = right[item.id]
@@ -96,7 +134,7 @@ internal fun mergeData(
     }
 
     val todos = mergeRows(base?.todos.orEmpty(), local.todos, remote.todos,
-        resolution, changedTodos(local), changedTodos(remote)) { it.id }
+        resolution, changedTodos(local), changedTodos(remote), ordered = true) { it.id }
     val todoKeys = todos.mapTo(hashSetOf()) { it.key }
     val commonTodos = local.todos.map { it.key }.intersect(remote.todos.map { it.key }.toSet())
     // If a deletion loses to an edit, restore all checks belonging to the surviving item.

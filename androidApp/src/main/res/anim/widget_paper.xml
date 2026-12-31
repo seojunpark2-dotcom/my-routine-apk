@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Match PaperPiece's quartic drag and 118dp quadratic fall in CompletionFeedback.kt. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fillAfter="true"
+    android:shareInterpolator="false">
+    <scale android:duration="110" android:repeatCount="5" android:repeatMode="reverse"
+        android:fromXScale="1.0" android:toXScale="1.0"
+        android:fromYScale="0.88" android:toYScale="0.07" android:pivotY="3%p" />
+    <rotate android:duration="660" android:fromDegrees="0" android:toDegrees="320"
+        android:pivotX="2.5%p" android:pivotY="3%p" android:interpolator="@android:anim/linear_interpolator" />
+    <translate android:duration="660" android:toXDelta="100%" android:toYDelta="100%"
+        android:interpolator="@interpolator/widget_paper_drag" />
+    <translate android:duration="660" android:toXDelta="-100%p" android:toYDelta="-100%p"
+        android:interpolator="@interpolator/widget_paper_drag" />
+    <translate android:duration="660" android:toYDelta="78.66667%p"
+        android:interpolator="@android:anim/accelerate_interpolator" />
+    <alpha android:duration="660" android:fromAlpha="1" android:toAlpha="0"
+        android:interpolator="@android:anim/linear_interpolator" />
+</set>

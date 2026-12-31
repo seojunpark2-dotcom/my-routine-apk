@@ -50,7 +50,13 @@ internal class PaperPiece(
     fun y(t: Float) = dy * travel(t) + 118f * t * t
 }
 
-private fun confetti() = List(26) { i ->
+internal const val completionBurstMillis = 660
+
+internal fun paperColors(tint: Color) = listOf(
+    tint, lerp(tint, Color.White, .4f), lerp(tint, Color.White, .72f), lerp(tint, Color.Black, .12f)
+)
+
+internal fun confetti() = List(26) { i ->
     val direction = ((i + Random.nextFloat()) * 2 * PI / 26).toFloat()
     val speed = 72f + Random.nextFloat() * 82f
     PaperPiece(cos(direction) * speed, sin(direction) * speed * .82f - 9f,
@@ -63,14 +69,11 @@ internal fun CompletionOverlay(feedback: CompletionFeedback) {
     feedback.active.forEach { burst ->
         key(burst) {
             val pieces = remember { confetti() }
-            val colors = remember {
-                listOf(burst.tint, lerp(burst.tint, Color.White, .4f),
-                    lerp(burst.tint, Color.White, .72f), lerp(burst.tint, Color.Black, .12f))
-            }
+            val colors = remember { paperColors(burst.tint) }
             val progress = remember { Animatable(0f) }
             var top by remember { mutableStateOf(Offset.Unspecified) }
             LaunchedEffect(burst) {
-                progress.animateTo(1f, tween(660, easing = LinearEasing))
+                progress.animateTo(1f, tween(completionBurstMillis, easing = LinearEasing))
                 feedback.active.remove(burst)
             }
             Canvas(Modifier.fillMaxSize().onGloballyPositioned { top = it.positionInRoot() }) {

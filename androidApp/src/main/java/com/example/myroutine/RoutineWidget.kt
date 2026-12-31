@@ -32,7 +32,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal const val WIDGET_REVISION = "widgetRevision"
-private const val CELL_DP = 37f // 36dp checkbox + 1dp divider in widget_row.xml
+internal const val CELL_DP = 37f // 36dp checkbox + 1dp divider in widget_row.xml
 
 // Keep the original provider name so upgrades retain existing task widgets.
 class RoutineWidget : ListWidget(true)
@@ -45,10 +45,10 @@ open class ListWidget(private val todos: Boolean) : AppWidgetProvider() {
 
     internal fun render(context: Context, manager: AppWidgetManager, ids: IntArray, snapshot: RoutineData?) {
         if (ids.isEmpty()) return
-        val content = WidgetContent(context, todos, snapshot)
-        val motion = currentMotion?.takeIf { it.action.todos == todos }
+        val content = WidgetContent(context, todos, snapshot, animate = snapshot != null)
+        val motion = content.motion
         if (motion != null) {
-            if (content.slide == null) {
+            if (content.slide == null && content.burst == null) {
                 currentMotion = null
             } else {
                 // Replace only this collection's transient rows, using fresh data and widget IDs.
@@ -70,7 +70,7 @@ open class ListWidget(private val todos: Boolean) : AppWidgetProvider() {
             views.setPendingIntentTemplate(R.id.widget_items, PendingIntent.getActivity(context, id, tap, flags))
             if (Build.VERSION.SDK_INT >= 31 && inlineWidgetRows(content.rows.size)) {
                 val items = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(2)
-                content.rows.indices.forEach { items.addItem(it.toLong(), content.row(it)) }
+                content.rows.indices.forEach { items.addItem(it.toLong(), content.row(it, id)) }
                 views.setRemoteAdapter(R.id.widget_items, items.build())
                 manager.updateAppWidget(id, views)
             } else {
@@ -90,7 +90,10 @@ private fun widgetDestination(context: Context, add: Boolean = false) = Intent(c
     .putExtra(if (add) "add_todo" else "widget_home", true)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
-internal fun Context.refreshWidgets(snapshot: RoutineData? = null) {
+internal fun Context.refreshWidgets(snapshot: RoutineData? = null) = renderWidgets(snapshot, null)
+
+private fun Context.renderWidgets(snapshot: RoutineData?, motion: WidgetMotion?) {
+    currentMotion = motion
     val manager = AppWidgetManager.getInstance(this)
     for (widget in listOf(RoutineWidget(), RoutineListWidget())) {
         val ids = manager.getAppWidgetIds(ComponentName(this, widget.javaClass))
@@ -99,22 +102,26 @@ internal fun Context.refreshWidgets(snapshot: RoutineData? = null) {
 }
 
 // The service-backed adapter can bind later than the inline adapter. Never persist motion.
-private class WidgetMotion(val action: WidgetCheck, val before: List<WidgetRow>) {
-    val until = SystemClock.uptimeMillis() + completionSlideMillis + 300
+private class WidgetMotion(val widgetId: Int, val action: WidgetCheck, val before: List<WidgetRow>) {
+    val until = SystemClock.uptimeMillis() + if (action.checked) completionBurstMillis + 160 else completionSlideMillis + 300
 }
 
 @Volatile private var currentMotion: WidgetMotion? = null
 
-private class WidgetContent(val context: Context, val todos: Boolean, snapshot: RoutineData? = null) {
+private class WidgetContent(
+    val context: Context, val todos: Boolean, snapshot: RoutineData? = null, animate: Boolean = true,
+) {
     private val options = context.readSettings()
     private val today = LocalDateTime.now().routineDate(options)
     private val epoch = context.googlePrefs.getString("epoch", "").orEmpty()
     private val data = snapshot ?: runCatching { context.readRoutineData() }.getOrNull()
     val rows = data?.widgetRows(todos, today, options.completedLast).orEmpty()
-    private val motion = currentMotion?.takeIf {
-        it.action.todos == todos && it.action.day == today.toString() && it.action.epoch == epoch
+    val motion = currentMotion?.takeIf {
+        animate && it.action.todos == todos && it.action.day == today.toString() && it.action.epoch == epoch &&
+            SystemClock.uptimeMillis() < it.until
     }
     val slide = motion?.let { widgetSlide(it.before, rows, it.action.key) }
+    val burst = motion?.takeIf { it.action.checked }?.let { widgetBurst(it.before, rows, it.action.key) }
     private val light = when (options.widgetTheme) {
         "light" -> true
         "dark" -> false
@@ -148,13 +155,15 @@ private class WidgetContent(val context: Context, val todos: Boolean, snapshot: 
         if (todos) setOnClickPendingIntent(R.id.widget_add, open(true))
     }
 
-    fun row(index: Int): RemoteViews {
-        val layers = if (motion != null && currentMotion === motion && SystemClock.uptimeMillis() < motion.until)
-            slide?.layers(index).orEmpty() else emptyList()
-        if (layers.isEmpty()) return paint(index, true)
+    fun row(index: Int, widgetId: Int): RemoteViews {
+        if (motion == null || currentMotion !== motion || SystemClock.uptimeMillis() >= motion.until)
+            return paint(index, true)
+        val layers = slide?.layers(index).orEmpty()
+        val papers = if (motion.widgetId == widgetId) burst?.layers(context, index).orEmpty() else emptyList()
+        if (layers.isEmpty() && papers.isEmpty()) return paint(index, true)
         return RemoteViews(context.packageName, R.layout.widget_slide).apply {
-            targets(rows[index], badge(rows[index]), moving = true)
             removeAllViews(R.id.widget_layers)
+            if (layers.isEmpty()) addView(R.id.widget_layers, paint(index, false))
             for (layer in layers) {
                 val layout = if (layer.delta > 0) R.layout.widget_down else R.layout.widget_up
                 val track = RemoteViews(context.packageName, layout)
@@ -176,6 +185,8 @@ private class WidgetContent(val context: Context, val todos: Boolean, snapshot: 
                 track.setDisplayedChild(R.id.widget_flipper, 0)
                 addView(R.id.widget_layers, track)
             }
+            papers.forEach { addView(R.id.widget_layers, it) }
+            targets(rows[index], badge(rows[index]), moving = layers.isNotEmpty())
         }
     }
 
@@ -210,10 +221,19 @@ private class WidgetContent(val context: Context, val todos: Boolean, snapshot: 
         setContentDescription(R.id.widget_check, "${item.title.take(256)} $action")
         setOnClickFillInIntent(R.id.widget_row, Intent().putExtra("target", "home"))
         // The launcher can start drawing late. A travelling row must never send a neighbour's key.
-        val check = if (moving) Intent().putExtra("target", "settle")
-        else Intent().putExtra("target", "check").putExtra("key", item.key)
+        val check = Intent().putExtra("target", "check").putExtra("key", item.key)
             .putExtra("checked", !item.checked).putExtra("epoch", epoch).putExtra("day", today.toString())
-        setOnClickFillInIntent(R.id.widget_check, check)
+        if (moving) {
+            setOnClickFillInIntent(R.id.widget_check, Intent().putExtra("target", "settle"))
+            // The launcher switches to the final target after the 250ms slide, even if paper is still falling.
+            if (burst != null) {
+                val settled = RemoteViews(context.packageName, R.layout.widget_settled_check)
+                settled.setOnClickFillInIntent(R.id.widget_settled_check, check)
+                addView(R.id.widget_layers, settled)
+            }
+        } else {
+            setOnClickFillInIntent(R.id.widget_check, check)
+        }
     }
 }
 
@@ -221,12 +241,13 @@ private class WidgetContent(val context: Context, val todos: Boolean, snapshot: 
 class WidgetItemsService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent) = object : RemoteViewsFactory {
         private val todos = intent.data?.host == "tasks"
+        private val widgetId = intent.data?.lastPathSegment?.toIntOrNull() ?: -1
         private var content: WidgetContent? = null
         override fun onCreate() = Unit
         override fun onDataSetChanged() { content = WidgetContent(applicationContext, todos) }
         override fun onDestroy() { content = null }
         override fun getCount() = content?.rows?.size ?: 0
-        override fun getViewAt(position: Int) = content?.let { if (position in it.rows.indices) it.row(position) else null }
+        override fun getViewAt(position: Int) = content?.let { if (position in it.rows.indices) it.row(position, widgetId) else null }
         override fun getLoadingView(): RemoteViews? = null
         override fun getViewTypeCount() = 2
         override fun getItemId(position: Int) = position.toLong()
@@ -303,12 +324,14 @@ class WidgetTapActivity : Activity() {
         if (action !is WidgetCheck) return
         val options = context.readSettings()
         val today = LocalDateTime.now().routineDate(options)
+        var nextMotion: WidgetMotion? = null
         val updated = action.applyTo(context.routinePreferences(), context.googlePrefs.getString("epoch", "").orEmpty(), today) { before ->
-            if (ValueAnimator.areAnimatorsEnabled() && (todos || options.completedLast)) {
-                currentMotion = WidgetMotion(action, before.widgetRows(todos, today, options.completedLast))
-            }
+            nextMotion = if (ValueAnimator.areAnimatorsEnabled() && (action.checked || todos || options.completedLast))
+                WidgetMotion(id, action, before.widgetRows(todos, today, options.completedLast)) else null
         }
+        val active = currentMotion
+        if (updated == null && skipWidgetReplay(action, active?.action, active?.until ?: 0, SystemClock.uptimeMillis())) return
         if (updated != null) context.rescheduleRoutineAlerts(updated)
-        context.refreshWidgets(updated)
+        context.renderWidgets(updated, nextMotion)
     }
 }

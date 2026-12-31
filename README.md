@@ -99,6 +99,15 @@ Remove-Item Env:ROUTINE_FUTURE_UNTIL
 
 ## 배포 이력
 
+### 1.8.1
+
+2026-12-31에 게시한 PATCH 업데이트입니다. 할 일 위젯의 정렬을 홈과 맞췄습니다. 두 위젯에서 체크와 해제로 순서가 바뀌면 항목이 홈과 같은 0.25초 곡선을 따라 이동합니다. 움직이는 동안 같은 자리를 다시 눌러도 다른 항목이 완료되지 않도록 했습니다.
+
+- `com.example.myroutine` · versionCode 12 · 1.8.0과 같은 서명입니다. [소스 커밋](https://github.com/seojunpark2-dotcom/my-routine-apk/commit/e84e7e5861010cd17c52072cfe42ce34dde0e0fe)에서 빌드했습니다.
+- JVM 테스트 146건과 Python 테스트 35건이 통과했습니다. Android Lint 오류 0건, 경고 39건입니다. 삼성 실물폰에서 예시 데이터로 두 위젯의 양방향 이동, 할 일의 빠른 연속 입력, 104개 할 일 목록의 스크롤과 위치 복귀를 확인했습니다. 다른 런처와 API 26~30은 실기기에서 검증하지 않았습니다.
+- [릴리스의 APK와 체크섬](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/tag/v1.8.1-debug)을 내려받아 확인했습니다. [한글 파일명 ZIP](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.8.1-debug/my-routine-1.8.1.zip) 안의 `나의 루틴 - 1.8.1.apk`도 직접 다운로드 파일과 동일합니다.
+- `my-routine-1.8.1.apk` SHA256은 `28a436946df7f8097e62e2c0d0bf0abab47d90bec55e6edd53a968a3ac0a836b`입니다.
+
 ### 1.8.0
 
 2026-12-31에 게시한 MINOR 업데이트입니다. 루틴과 할 일 위젯의 왼쪽 체크박스에서 완료와 해제를 할 수 있습니다. 할 일 위젯의 **＋**는 오늘의 할 일 입력란을 열고, 나머지 영역은 오늘의 홈을 엽니다. 수정하던 내용이 있을 때는 편집을 계속할지 먼저 묻습니다.

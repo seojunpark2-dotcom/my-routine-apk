@@ -86,6 +86,15 @@ Remove-Item Env:ROUTINE_FUTURE_UNTIL
 
 ## 배포 이력
 
+### 1.6.0
+
+2026-12-31에 게시한 MINOR 업데이트입니다. 홈 체크 색상과 완료 효과, 타임라인의 날짜별 농도와 간격을 조정하고 색상 선택 테마를 추가했습니다. 기존 기본색 루틴을 ID로 대조해 색상만 바꾸거나 미래 날짜의 미완료 할 일을 따로 가져올 수 있습니다.
+
+- `com.example.myroutine` · versionCode 8 · 1.5.0과 같은 서명입니다. [소스 커밋](https://github.com/seojunpark2-dotcom/my-routine-apk/commit/3f33a8e0eb5ed69456ff9e6acb541c8e6ed6536b)에서 빌드했습니다.
+- JVM 테스트 111건과 Python 테스트 35건이 통과했습니다. Android Lint 오류 0건, 경고 40건입니다. 실물폰에서 체크와 취소, 월·년 전환, 색상 선택창, 기존 앱 업데이트와 로그인 유지를 확인했습니다. 두 기기 간 실제 동기화는 이번 버전에서 재검증하지 않았습니다.
+- [릴리스의 APK와 체크섬](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/tag/v1.6.0-debug)을 내려받아 확인했습니다. [한글 파일명 ZIP](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.6.0-debug/my-routine-1.6.0.zip) 안의 `나의 루틴 - 1.6.0.apk`도 직접 다운로드 파일과 동일합니다.
+- APK SHA256은 `ad683f032b3c4ffd05d5f780265d099290d9eaffd6c091dc771e9043aeece982`입니다.
+
 ### 1.5.0
 
 2026-12-31에 게시한 MINOR 업데이트입니다. 할 일 인라인 입력, 주·월·년의 기본값과 복수 선택, 맞춤 간격, 여러 반복 주기, 완료와 취소를 지원하는 홈 위젯 두 종류를 추가했습니다.

@@ -98,6 +98,15 @@ Remove-Item Env:ROUTINE_FUTURE_UNTIL
 
 ## 배포 이력
 
+### 1.8.0
+
+2026-12-31에 게시한 MINOR 업데이트입니다. 루틴과 할 일 위젯의 왼쪽 체크박스에서 완료와 해제를 할 수 있습니다. 할 일 위젯의 **＋**는 오늘의 할 일 입력란을 열고, 나머지 영역은 오늘의 홈을 엽니다. 수정하던 내용이 있을 때는 편집을 계속할지 먼저 묻습니다.
+
+- `com.example.myroutine` · versionCode 11 · 1.7.1과 같은 서명입니다. [소스 커밋](https://github.com/seojunpark2-dotcom/my-routine-apk/commit/d69334d8d46bdac1b8be077455e5717b1c99221f)에서 빌드했습니다.
+- JVM 테스트 141건과 Python 테스트 35건이 통과했습니다. Android Lint 오류 0건, 경고 39건입니다. 삼성 실물폰에서 예시 데이터로 두 위젯의 체크와 해제, 홈 이동, ＋로 할 일 추가, 상세 화면과 시간 선택창에서 홈 복귀, 편집 중인 내용 보호를 확인했습니다. 다른 런처와 Android API 26~30의 목록 표시 경로는 실기기에서 검증하지 않았습니다.
+- [릴리스의 APK와 체크섬](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/tag/v1.8.0-debug)을 내려받아 확인했습니다. [한글 파일명 ZIP](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.8.0-debug/my-routine-1.8.0.zip) 안의 `나의 루틴 - 1.8.0.apk`도 직접 다운로드 파일과 동일합니다.
+- `my-routine-1.8.0.apk` SHA256은 `bad554e9f7d1888904884c02e5abd9c8ecd2eddcdc33104a58060a83005f6eda`입니다.
+
 ### 1.7.1
 
 2026-12-31에 게시한 PATCH 업데이트입니다. 루틴의 더보기 영역에서 순서 변경이 시작되지 않던 문제를 고쳤습니다. 홈에서 완료와 해제로 항목 위치가 달라질 때 약 0.25초 동안 부드럽게 움직입니다.

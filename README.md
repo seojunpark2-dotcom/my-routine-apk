@@ -95,6 +95,15 @@ Remove-Item Env:ROUTINE_FUTURE_UNTIL
 
 ## 배포 이력
 
+### 1.7.0
+
+2026-12-31에 게시한 MINOR 업데이트입니다. 홈과 할일목록에서 항목을 길게 누른 뒤 끌어다 놓으면 순서가 바뀝니다. 끌던 중 화면을 닫으면 저장하지 않습니다. 다른 기기에서 추가한 항목과 바꾼 순서를 함께 병합합니다.
+
+- `com.example.myroutine` · versionCode 9 · 1.6.0과 같은 서명입니다. [소스 커밋](https://github.com/seojunpark2-dotcom/my-routine-apk/commit/c54299a7d73fec9e59ce93e2fd1917db482a399a)에서 빌드했습니다.
+- JVM 테스트 131건과 Python 테스트 35건이 통과했습니다. Android Lint 오류 0건, 경고 40건입니다. 실물폰에서 두 열 보기, 제목 길이가 다른 카드, 할 일 60개 목록의 자동 스크롤, 취소와 재실행을 확인했습니다. 두 기기의 동시 변경은 병합 함수 테스트로 확인했습니다.
+- [릴리스의 APK와 체크섬](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/tag/v1.7.0-debug)을 내려받아 대조했습니다. [한글 파일명 ZIP](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.7.0-debug/my-routine-1.7.0.zip) 안의 `나의 루틴 - 1.7.0.apk`도 직접 다운로드 파일과 동일합니다.
+- APK SHA256은 `59595b68973d354ece8478c0f766f60670208e536ee07b451c799cfbd99bc321`입니다.
+
 ### 1.6.0
 
 2026-12-31에 게시한 MINOR 업데이트입니다. 홈 체크 색상과 완료 효과, 타임라인의 날짜별 농도와 간격을 조정하고 색상 선택 테마를 추가했습니다. 기존 기본색 루틴을 ID로 대조해 색상만 바꾸거나 미래 날짜의 미완료 할 일을 따로 가져올 수 있습니다.

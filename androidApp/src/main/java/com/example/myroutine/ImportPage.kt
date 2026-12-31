@@ -35,7 +35,8 @@ import java.nio.charset.CharacterCodingException
 import java.util.UUID
 
 @Composable
-internal fun ImportPage(snapshot: RoutineData, onApply: (RoutineData) -> Unit, onDismiss: () -> Unit) {
+internal fun ImportPage(snapshot: RoutineData, onApply: (RoutineData) -> Unit, onDismiss: () -> Unit,
+                        cancelWidget: (() -> Unit)?) {
     val context = LocalContext.current
     val account = remember { context.routinePreferences() }
     val epoch = remember { context.googlePrefs.getString("epoch", "") }
@@ -140,6 +141,7 @@ internal fun ImportPage(snapshot: RoutineData, onApply: (RoutineData) -> Unit, o
             }
         }
     }
+    ReturnFromWidget(cancelWidget, input.isNotEmpty() || preview != null || loading, onDismiss)
 }
 
 @Composable

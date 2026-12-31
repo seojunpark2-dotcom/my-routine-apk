@@ -13,7 +13,7 @@
         android:gravity="center_vertical"
         android:minHeight="51dp"
         android:orientation="horizontal"
-        android:paddingStart="20dp"
+        android:paddingStart="16dp"
         android:paddingTop="10dp">
 
         <TextView
@@ -52,6 +52,7 @@
     </LinearLayout>
 
     <FrameLayout
+        android:id="@+id/widget_body"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
@@ -59,7 +60,7 @@
         <ListView
             android:id="@+id/widget_items"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:divider="@null"
             android:dividerHeight="0dp"
             android:scrollbars="none" />
@@ -68,7 +69,7 @@
             android:id="@+id/widget_empty"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="20dp"
+            android:paddingHorizontal="16dp"
             android:paddingVertical="4dp"
             android:textColor="#81868D"
             android:textSize="12sp"

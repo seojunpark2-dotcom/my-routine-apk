@@ -13,13 +13,15 @@
             android:layout_weight="1"
             android:text="@string/widget_todo_sample_title" />
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="50dp"
+            android:layout_height="41dp"
+            android:gravity="center"
+            android:includeFontPadding="false"
             android:text="+"
-            android:textColor="#ECECEE"
-            android:textSize="21sp" />
+            android:textColor="#EAEAEC"
+            android:textSize="26sp" />
     </LinearLayout>
 
     <TextView style="@style/WidgetPreviewRow" android:text="도서관 책 반납" />
-    <TextView style="@style/WidgetPreviewRow" android:text="편지 부치기" />
+    <TextView style="@style/WidgetPreviewRow.Done" android:text="@string/widget_todo_sample_done" />
 </LinearLayout>

@@ -1,7 +1,6 @@
 package com.example.myroutine
 
 import android.Manifest
-import android.app.TimePickerDialog
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
@@ -299,11 +298,18 @@ private fun CountSheet(goal: Int, close: () -> Unit, save: (Int) -> Unit) {
     }
 }
 
+private class RuleInputs {
+    val picker = mutableStateOf<Pick?>(null)
+    val editCount = mutableStateOf(false)
+    val custom = mutableStateOf(false)
+    val active get() = picker.value != null || editCount.value || custom.value
+}
+
 @Composable
-private fun RuleControls(draft: Routine, update: (Routine) -> Unit) {
-    var picker by remember { mutableStateOf<Pick?>(null) }
-    var editCount by remember { mutableStateOf(false) }
-    var custom by remember { mutableStateOf(false) }
+private fun RuleControls(draft: Routine, inputs: RuleInputs, update: (Routine) -> Unit) {
+    var picker by inputs.picker
+    var editCount by inputs.editCount
+    var custom by inputs.custom
     val schedule = draft.currentSchedule()
     val month = schedule.months.isNotEmpty()
     val week = schedule.weeks.isNotEmpty()
@@ -371,7 +377,7 @@ internal fun Routine.withRules(rules: List<RepeatRule>): Routine =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RepeatControl(draft: Routine, update: (Routine) -> Unit) {
+private fun RepeatControl(draft: Routine, inputs: RuleInputs, update: (Routine) -> Unit) {
     val rules = listOf(draft.rule()) + draft.additional
     var selected by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxWidth().animateContentSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -403,7 +409,7 @@ private fun RepeatControl(draft: Routine, update: (Routine) -> Unit) {
                 }
             }
             if (index == selected || rules.size == 1) key(index) {
-                RuleControls(row) { changed ->
+                RuleControls(row, inputs) { changed ->
                     update(draft.withRules(rules.toMutableList().apply { set(index, changed.rule()) }))
                 }
             }
@@ -447,11 +453,8 @@ private fun EditorClock(draft: Routine, update: (Routine) -> Unit) {
         if (granted) update(draft.copy(remind = true))
         else Toast.makeText(context, "내정보의 알림 설정에서 권한을 허용해 주세요.", Toast.LENGTH_SHORT).show()
     }
-    fun pickTime() {
-        val start = time ?: LocalTime.now()
-        TimePickerDialog(context, { _, hour, minute ->
-            update(draft.copy(time = LocalTime.of(hour, minute).format(DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT))))
-        }, start.hour, start.minute, format24).show()
+    val pickTime = rememberTimePicker(time, format24) { hour, minute ->
+        update(draft.copy(time = LocalTime.of(hour, minute).format(DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT))))
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("시간 지정", Modifier.weight(1f).clickable { pickTime() }.padding(vertical = 10.dp), color = ink, fontSize = 15.sp)
@@ -482,8 +485,10 @@ internal fun RoutineEditor(
     checks: Set<String>,
     onSave: (Routine) -> Unit,
     onDismiss: () -> Unit,
+    cancelWidget: (() -> Unit)?,
 ) {
     var draft by remember(item.id) { mutableStateOf(item) }
+    val ruleInputs = remember(item.id) { RuleInputs() }
     var goal by rememberSaveable(item.id) { mutableStateOf(item.goal.toString()) }
     var useGoal by rememberSaveable(item.id) { mutableStateOf(item.goal > 1) }
     var dateField by remember { mutableStateOf("") }
@@ -568,7 +573,7 @@ internal fun RoutineEditor(
                         }
                     }
                     HorizontalDivider(thickness = 4.dp, color = line)
-                    RepeatControl(edited) {
+                    RepeatControl(edited, ruleInputs) {
                         if (it.goal != target) {
                             goal = it.goal.toString()
                             useGoal = it.goal > 1
@@ -644,4 +649,7 @@ internal fun RoutineEditor(
             dismissButton = { TextButton({ addTag = false }) { Text("취소") } }
         )
     }
+    val hasDraft = edited != item || addTag || dateField.isNotEmpty() || ruleInputs.active ||
+        (useGoal && goal != item.goal.toString())
+    if (!saving) ReturnFromWidget(cancelWidget, hasDraft, onDismiss)
 }

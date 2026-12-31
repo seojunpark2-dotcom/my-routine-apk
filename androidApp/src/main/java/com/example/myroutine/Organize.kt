@@ -40,6 +40,7 @@ internal fun Organize(
     tags: List<String>,
     rows: List<Routine>,
     onDismiss: () -> Unit,
+    cancelWidget: (() -> Unit)?,
     onSave: (List<String>, List<Routine>, List<Routine>) -> Unit,
 ) {
     val originalRows = remember { rows.toList() }
@@ -219,6 +220,7 @@ internal fun Organize(
         confirmButton = { TextButton(save) { Text("저장") } },
         dismissButton = { TextButton(onDismiss) { Text("저장 안 함") } }
     )
+    ReturnFromWidget(cancelWidget, changed || editing != null, onDismiss)
 }
 
 @Composable

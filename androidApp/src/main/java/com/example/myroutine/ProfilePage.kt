@@ -1,7 +1,6 @@
 package com.example.myroutine
 
 import android.Manifest
-import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -225,12 +224,10 @@ private fun ClockSettings(p: AppSettings, save: (AppSettings) -> Unit) {
 
 @Composable
 private fun TimeRow(title: String, minutes: Int, use24Hour: Boolean, description: String, save: (Int) -> Unit) {
-    val context = LocalContext.current
     val time = LocalTime.of(minutes / 60, minutes % 60)
     val label = time.format(DateTimeFormatter.ofPattern(if (use24Hour) "HH:mm" else "a h:mm", Locale.KOREAN))
-    SettingsRow(title, label, description) {
-        TimePickerDialog(context, { _, h, m -> save(h * 60 + m) }, time.hour, time.minute, use24Hour).show()
-    }
+    val pick = rememberTimePicker(time, use24Hour) { h, m -> save(h * 60 + m) }
+    SettingsRow(title, label, description) { pick() }
 }
 
 @Composable

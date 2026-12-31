@@ -218,8 +218,13 @@ class MainActivity : ComponentActivity() {
             if (!applied) stale = true
         }
         val today = timelineToday()
-        LaunchedEffect(widgetAction) {
-            if (widgetAction == null) return@LaunchedEffect
+        val overlay = editor != null || sheet.isNotEmpty() || (detailId != null && todos.any { it.id == detailId })
+        val cancelWidget: (() -> Unit)? = if (widgetAction == null) null else ({ widgetAction = null })
+        val openWidget = widgetAction != null && !overlay
+        LaunchedEffect(openWidget) {
+            if (!openWidget) return@LaunchedEffect
+            removing = null
+            stale = false
             tab = 0
             selected = today
         }
@@ -257,10 +262,10 @@ class MainActivity : ComponentActivity() {
                                     replaceTodo(task.completedOn(selected),persist=false)
                                 }
                                 toggle(task.key)
-                            }, { sheet=it }, ::reorder, widgetRequested = widgetAction != null && selected == today,
+                            }, { sheet=it }, ::reorder, widgetRequested = openWidget && selected == today,
                             widgetAdd = widgetAction == WidgetAction.ADD_TODO,
                             onWidgetHandled = { widgetAction = null })
-                        1 -> TodoListScreen(snapshot, today, ::reorder)
+                        1 -> TodoListScreen(snapshot, today, ::reorder) { detailId = it }
                         2 -> TimelinePage(snapshot.routines,snapshot.checks,::change,::edit,{ removing=it },::toggle,{ sheet="tags" })
                         else -> ProfilePage(snapshot,::acceptSync,{ sheet="import" },settings,onSettings,{ sheet="sort" })
                     }
@@ -275,14 +280,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        TodoDetails(detailId,today) { detailId=null }
+        TodoDetails(detailId, today, cancelWidget) { detailId=null }
         editor?.let { item ->
             RoutineEditor(item, creating, tags, snapshot.checks, { draft ->
                 val latest = routines.firstOrNull { it.id == item.id }
                 val resolved = resolveEdit(if (creating) null else item, draft, latest)
                 if (resolved == null || latest != null && resolved.shiftsRecordedPeriod(latest, completed.toSet())) stale = true else change(resolved)
                 editor = null
-            }, { editor=null })
+            }, { editor=null }, cancelWidget)
         }
         removing?.let { item ->
             AlertDialog(onDismissRequest={removing=null},title={ Text("루틴을 삭제할까요?") },
@@ -308,8 +313,8 @@ class MainActivity : ComponentActivity() {
                 ) { applyData(updated) }
                 if (!applied) stale = true
                 sheet = ""
-            }, { sheet = "" })
-            "tags","sort" -> Organize(sheet=="tags",tags,snapshot.routines,{sheet=""}) { newTags, original, draft ->
+            }, { sheet = "" }, cancelWidget)
+            "tags","sort" -> Organize(sheet=="tags",tags,snapshot.routines,{sheet=""}, cancelWidget) { newTags, original, draft ->
                 val rows = resolveOrder(original, draft, routines.toList())
                 if (rows == null || loadedPrefs !== prefs || loadedEpoch != epoch) {
                     stale = true
@@ -334,11 +339,12 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun TodoDetails(detailId: String?, today: LocalDate, onDismiss: () -> Unit) {
+    private fun TodoDetails(detailId: String?, today: LocalDate, cancelWidget: (() -> Unit)?, onDismiss: () -> Unit) {
         todos.firstOrNull { it.id == detailId }?.let { todo ->
             TodoDetailsSheet(
                 todo = todo,
                 today = today,
+                cancelWidget = cancelWidget,
                 onDismiss = { onDismiss() },
                 onChange = { replaceTodo(it) },
                 onMove = { date ->
@@ -356,8 +362,8 @@ class MainActivity : ComponentActivity() {
 
     }
 
-    @Composable private fun TodoListScreen(snapshot: RoutineData, today: LocalDate, reorder: (RowOrder) -> Unit) {
-        var detailId by remember { mutableStateOf<String?>(null) }
+    @Composable private fun TodoListScreen(snapshot: RoutineData, today: LocalDate, reorder: (RowOrder) -> Unit,
+                                          showTodo: (String) -> Unit) {
         val groups = snapshot.incompleteGroups(today)
         LazyTaskList(groups, snapshot, reorder, header = {
             item { Text("할일목록", color = ink, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
@@ -373,10 +379,9 @@ class MainActivity : ComponentActivity() {
                         replaceTodo(todo.completedOn(date), persist = false)
                     }
                     toggle(todo.key)
-                }, "할 일 상세", clockText(todo.time)) { detailId = todo.id }
+                }, "할 일 상세", clockText(todo.time)) { showTodo(todo.id) }
             }
         }
-        TodoDetails(detailId, today) { detailId = null }
     }
     private fun nextRoutineColor() = defaultColorChoices(routines.map { it.color }).random()
 

@@ -290,6 +290,10 @@ private fun DateHeader(data:RoutineData,date:LocalDate,today:LocalDate,layout:In
     val month=if (index(date)==pager.currentPage) date else week.plusDays(3)
     val thisWeek=index(today)
     LaunchedEffect(today,widgetRequested) {
+        if (widgetRequested) {
+            calendar = false
+            menu = false
+        }
         if (widgetRequested || (date==today && pager.currentPage==index(today.minusDays(1)))) {
             pager.requestScrollToPage(thisWeek)
         }

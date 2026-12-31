@@ -1,6 +1,5 @@
 package com.example.myroutine
 
-import android.app.TimePickerDialog
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,7 +26,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,9 +57,9 @@ internal fun TodoDetailsSheet(
     onChange: (Todo) -> Unit,
     onMove: (LocalDate) -> Unit,
     onDelete: () -> Unit,
+    cancelWidget: (() -> Unit)?,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val context = LocalContext.current
     var selectDate by remember { mutableStateOf(false) }
     var editTitle by remember { mutableStateOf(false) }
     var editGroup by remember { mutableStateOf(false) }
@@ -75,11 +73,9 @@ internal fun TodoDetailsSheet(
     val scheduled = LocalDate.parse(todo.date)
     val isToday = scheduled <= today
     val hasAssignedDate = todo.dateAssigned || scheduled > today
-    val showTime = {
-        val time = runCatching { LocalTime.parse(todo.time) }.getOrDefault(LocalTime.now())
-        TimePickerDialog(context, { _, hour, minute ->
-            onChange(todo.copy(time = LocalTime.of(hour, minute).format(clockFormat)))
-        }, time.hour, time.minute, time24).show()
+    val time = runCatching { LocalTime.parse(todo.time) }.getOrNull()
+    val showTime = rememberTimePicker(time, time24) { hour, minute ->
+        onChange(todo.copy(time = LocalTime.of(hour, minute).format(clockFormat)))
     }
 
     ModalBottomSheet(
@@ -174,6 +170,7 @@ internal fun TodoDetailsSheet(
             dismissButton = { TextButton(onClick = { editTitle = false; editGroup = false }) { Text("취소") } },
         )
     }
+    ReturnFromWidget(cancelWidget, (editTitle && title != todo.title) || (editGroup && group != todo.group), onDismiss)
 }
 
 @Composable

@@ -2,10 +2,10 @@
 
 package com.example.myroutine
 
+import android.app.Activity
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -15,6 +15,7 @@ import android.content.res.Configuration
 import android.graphics.Paint
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
@@ -39,10 +40,11 @@ open class ListWidget(private val todos: Boolean) : AppWidgetProvider() {
         val content = WidgetContent(context, todos, snapshot)
         ids.forEach { id ->
             val views = content.header()
-            // A collection supplies the individual row key through a fill-in intent.
-            val toggle = Intent(context, WidgetCheckReceiver::class.java).setData(widgetUri(id, todos))
+            // Each collection has one template. Only the checkbox fills in a write request.
+            val tap = Intent(context, WidgetTapActivity::class.java).setData(widgetUri(id, todos))
+                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
             val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-            views.setPendingIntentTemplate(R.id.widget_items, PendingIntent.getBroadcast(context, id, toggle, flags))
+            views.setPendingIntentTemplate(R.id.widget_items, PendingIntent.getActivity(context, id, tap, flags))
             if (Build.VERSION.SDK_INT >= 31 && content.rows.size <= 100) {
                 val items = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1)
                 content.rows.indices.forEach { items.addItem(it.toLong(), content.row(it)) }
@@ -59,6 +61,11 @@ open class ListWidget(private val todos: Boolean) : AppWidgetProvider() {
 }
 
 private fun widgetUri(id: Int, todos: Boolean) = Uri.parse("myroutine://${if (todos) "tasks" else "routines"}/$id")
+
+private fun widgetDestination(context: Context, add: Boolean = false) = Intent(context, MainActivity::class.java)
+    .setAction(if (add) "com.example.myroutine.ADD_TODO" else "com.example.myroutine.HOME")
+    .putExtra(if (add) "add_todo" else "widget_home", true)
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
 internal fun Context.refreshWidgets(snapshot: RoutineData? = null) {
     val manager = AppWidgetManager.getInstance(this)
@@ -83,11 +90,7 @@ private class WidgetContent(val context: Context, val todos: Boolean, snapshot: 
     private val muted = if (light) 0xff676c74.toInt() else 0xff81868d.toInt()
 
     private fun open(add: Boolean): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java)
-            .setAction(if (add) "com.example.myroutine.ADD_TODO" else "com.example.myroutine.HOME")
-            .putExtra(if (add) "add_todo" else "widget_home", true)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        return PendingIntent.getActivity(context, if (add) 1 else 2, intent,
+        return PendingIntent.getActivity(context, if (add) 1 else 2, widgetDestination(context, add),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
@@ -103,8 +106,11 @@ private class WidgetContent(val context: Context, val todos: Boolean, snapshot: 
         setTextViewText(R.id.widget_empty, if (data == null) "앱에서 기록 확인" else "$title 없음")
         setEmptyView(R.id.widget_items, R.id.widget_empty)
         setViewVisibility(R.id.widget_add, if (todos) View.VISIBLE else View.GONE)
-        setOnClickPendingIntent(R.id.widget_header, open(false))
-        setOnClickPendingIntent(R.id.widget_empty, open(false))
+        val home = open(false)
+        setOnClickPendingIntent(R.id.widget_background, home)
+        setOnClickPendingIntent(R.id.widget_header, home)
+        setOnClickPendingIntent(R.id.widget_body, home)
+        setOnClickPendingIntent(R.id.widget_empty, home)
         if (todos) setOnClickPendingIntent(R.id.widget_add, open(true))
     }
 
@@ -117,7 +123,8 @@ private class WidgetContent(val context: Context, val todos: Boolean, snapshot: 
                 LocalTime.parse(item.time).format(DateTimeFormatter.ofPattern("a h:mm", Locale.KOREAN))
             else -> item.time.take(5)
         }
-        setInt(R.id.widget_stripe, "setBackgroundColor", if (item.checked) color and 0x33ffffff else color)
+        setImageViewResource(R.id.widget_check, if (item.checked) R.drawable.widget_check_on else R.drawable.widget_check_off)
+        setInt(R.id.widget_check, "setColorFilter", color)
         setInt(R.id.widget_divider, "setBackgroundColor", if (light) 0x16000000 else 0xff2e3134.toInt())
         setViewVisibility(R.id.widget_divider, if (index == rows.lastIndex) View.INVISIBLE else View.VISIBLE)
         setTextViewText(R.id.widget_name, item.title.take(256))
@@ -128,8 +135,10 @@ private class WidgetContent(val context: Context, val todos: Boolean, snapshot: 
         setTextColor(R.id.widget_badge, if (item.checked || light) muted else 0xffa0a2a7.toInt())
         setViewVisibility(R.id.widget_badge, if (badge.isEmpty()) View.GONE else View.VISIBLE)
         val action = if (item.checked) "완료 취소" else "완료"
-        setContentDescription(R.id.widget_row, "${item.title.take(256)} $badge $action")
-        setOnClickFillInIntent(R.id.widget_row, Intent().putExtra("key", item.key)
+        setContentDescription(R.id.widget_row, "${item.title.take(256)} $badge 홈 열기")
+        setContentDescription(R.id.widget_check, "${item.title.take(256)} $action")
+        setOnClickFillInIntent(R.id.widget_row, Intent().putExtra("target", "home"))
+        setOnClickFillInIntent(R.id.widget_check, Intent().putExtra("target", "check").putExtra("key", item.key)
             .putExtra("checked", !item.checked).putExtra("epoch", epoch).putExtra("day", today.toString()))
     }
 }
@@ -151,9 +160,22 @@ class WidgetItemsService : RemoteViewsService() {
     }
 }
 
+internal sealed interface WidgetTap {
+    data object Home : WidgetTap
+}
+
+internal fun widgetTap(
+    target: String?, todos: Boolean, key: String?, checked: Boolean?, epoch: String?, day: String?,
+): WidgetTap? = when {
+    target == "home" -> WidgetTap.Home
+    target == "check" && !key.isNullOrBlank() && checked != null && epoch != null && day != null ->
+        WidgetCheck(epoch, day, todos, key, checked)
+    else -> null
+}
+
 internal data class WidgetCheck(
     val epoch: String, val day: String, val todos: Boolean, val key: String, val checked: Boolean
-) {
+) : WidgetTap {
     fun applyTo(prefs: SharedPreferences, currentEpoch: String, today: LocalDate): RoutineData? {
         if (epoch != currentEpoch || day != today.toString()) return null
         val data = runCatching { prefs.readRoutineData { error("Open app for legacy repair") } }.getOrNull() ?: return null
@@ -165,19 +187,38 @@ internal data class WidgetCheck(
     }
 }
 
-class WidgetCheckReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
+// A non-exported, no-display activity lets the launcher open Home directly without
+// asking a background broadcast receiver to start an activity.
+class WidgetTapActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        try {
+            if (savedInstanceState == null) dispatchTap()
+        } finally {
+            finish()
+        }
+    }
+
+    private fun dispatchTap() {
         val uri = intent.data ?: return
         val id = uri.lastPathSegment?.toIntOrNull() ?: return
         val todos = uri.host == "tasks"
+        if (uri != widgetUri(id, todos)) return
         val provider = if (todos) RoutineWidget::class.java else RoutineListWidget::class.java
+        val context = applicationContext
         val manager = AppWidgetManager.getInstance(context)
         if (manager.getAppWidgetInfo(id)?.provider != ComponentName(context, provider)) return
-        val key = intent.getStringExtra("key") ?: return
+        val action = widgetTap(
+            intent.getStringExtra("target"), todos, intent.getStringExtra("key"),
+            intent.extras?.get("checked") as? Boolean,
+            intent.getStringExtra("epoch"), intent.getStringExtra("day"),
+        ) ?: return
+        if (action == WidgetTap.Home) {
+            startActivity(widgetDestination(this))
+            return
+        }
+        if (action !is WidgetCheck) return
         val today = LocalDateTime.now().routineDate(context.readSettings())
-        val action = WidgetCheck(intent.getStringExtra("epoch") ?: return, intent.getStringExtra("day") ?: return,
-            todos, key, intent.getBooleanExtra("checked", false))
-        if (!intent.hasExtra("checked")) return
         val updated = action.applyTo(context.routinePreferences(), context.googlePrefs.getString("epoch", "").orEmpty(), today)
         if (updated != null) context.rescheduleRoutineAlerts(updated)
         context.refreshWidgets(updated)

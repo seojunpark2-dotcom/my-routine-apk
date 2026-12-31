@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,141 @@ def box(text, x, y, w, h=100):
     return {"text": text, "x": x, "y": y, "w": w, "h": h, "source": "tree"}
 
 
+@patch.dict(os.environ, SystemRoot=os.getenv("SystemRoot", "mock"), ROUTINE_COLORS="1")
+class ColorTests(unittest.TestCase):
+    def test_export_palette_indices_match_the_android_app(self):
+        source = Path(__file__).resolve().parents[1] / "androidApp/src/main/java/com/example/myroutine/MainActivity.kt"
+        block = source.read_text(encoding="utf-8").split("val routineColors = listOf(",1)[1].split(")",1)[0]
+        android = [word.strip().lower().removeprefix("0x") for word in block.split(",") if word.strip()]
+        self.assertEqual(15,len(export.STRIPE_COLORS))
+        for value, index in export.STRIPE_COLORS.items():
+            self.assertEqual(value,android[index])
+
+    def test_one_capture_for_both_columns_and_a_card_with_only_the_bottom_clipped(self):
+        page = [box("진행 중 3", 170, 405, 230), box("매일\n걷기", 381, 1573, 650, 617),
+                box("매일\n연습", 1059, 1573, 650, 617), box("평일\n공부", 381, 2210, 650, 601)]
+
+        def pixel(x, y):
+            if 1318 <= y <= 1435:
+                if 57 <= x <= 66:
+                    return "ff38a896"
+                if 735 <= x <= 744:
+                    return "ff2ab1e7"
+            if 1962 <= y <= 2079 and 57 <= x <= 66:
+                return "fff5c2ae"
+            return "ffffffff"
+
+        records = []
+        with patch.object(export, "press_box"), patch.object(export, "read_timeline", return_value=page), \
+                patch.object(export, "top"), patch.object(export, "current_app", return_value=export.PACKAGE, create=True), \
+                patch.object(export, "screenshot", side_effect=lambda path: Path(path).touch(), create=True) as capture, \
+                patch.object(export, "_read_pixels",
+                             side_effect=lambda path, w, h, points: [pixel(*p) for p in points]):
+            export.collect_status(page, 1440, 3120, "진행 중", records, "2026-12-31", False)
+        self.assertEqual([2, 1, 31], [r.get("color") for r in records])
+        capture.assert_called_once()
+        self.assertFalse(Path(capture.call_args.args[0]).exists())
+        self.assertEqual(export.stable_id("routine", "", "매일", "걷기", "active", "", ""), records[0]["id"])
+
+    def test_no_guess_for_clipped_stripe_uncertain_palette_or_capture_failure(self):
+        cards, _ = export.cards_on_page([box("매일\n산책", 381, 1573, 650, 617)], 1440, 3120, "")
+        clipped, _ = export.cards_on_page([box("매일\n산책", 381, 2440, 650, 141)], 1440, 3120, "")
+        with patch.object(export, "current_app", return_value=export.PACKAGE, create=True), \
+                patch.object(export, "screenshot", create=True) as capture, \
+                patch.object(export, "_read_pixels") as pixels:
+            self.assertEqual({}, export.page_colors(clipped, 1440, 3120))
+            capture.assert_not_called()
+            for name, first, last, outside in [
+                ("unknown", "ff38a897", "ff38a897", "ffffffff"),
+                ("solid", "ff38a896", "ff38a896", "ff38a896"),
+                ("mixed", "ffec8fb8", "ff2ab1e7", "ffffffff"),
+                ("partial", "ff38a896", "ffffffff", "ffffffff"),
+            ]:
+                with self.subTest(name=name):
+                    pixels.side_effect = lambda path, w, h, points: [
+                        (first if y < 1370 else last) if x <= 66 and 1318 <= y <= 1435 else outside
+                        for x, y in points]
+                    self.assertEqual({}, export.page_colors(cards, 1440, 3120))
+            pixels.side_effect = FileNotFoundError()
+            self.assertEqual({}, export.page_colors(cards, 1440, 3120))
+            capture.side_effect = OSError()
+            self.assertEqual({}, export.page_colors(cards, 1440, 3120))
+
+    def test_color_capture_can_be_disabled(self):
+        cards, _ = export.cards_on_page([box("매일\n산책", 381, 1573, 650, 617)], 1440, 3120, "")
+        with patch.dict(os.environ, ROUTINE_COLORS="0"), patch.object(export, "screenshot", create=True) as capture:
+            self.assertEqual({}, export.page_colors(cards, 1440, 3120))
+            capture.assert_not_called()
+
+    def test_color_capture_stops_if_foreground_changes(self):
+        cards, _ = export.cards_on_page([box("매일\n산책", 381, 1573, 650, 617)], 1440, 3120, "")
+        with patch.object(export, "current_app", side_effect=["other", export.PACKAGE, "other"], create=True), \
+                patch.object(export, "screenshot", create=True) as capture:
+            with self.assertRaises(export.Stopped):
+                export.page_colors(cards, 1440, 3120)
+            capture.assert_not_called()
+            with self.assertRaises(export.Stopped):
+                export.page_colors(cards, 1440, 3120)
+            capture.assert_called_once()
+
+    def test_cannot_confirm_foreground_after_capture(self):
+        cards, _ = export.cards_on_page([box("매일\n산책", 381, 1573, 650, 617)], 1440, 3120, "")
+        with patch.object(export, "current_app", side_effect=[export.PACKAGE, RuntimeError()], create=True), \
+                patch.object(export, "screenshot", side_effect=lambda path: Path(path).touch(), create=True) as capture:
+            with self.assertRaises(export.Stopped):
+                export.page_colors(cards, 1440, 3120)
+            self.assertFalse(Path(capture.call_args.args[0]).exists())
+
+
+class FutureTaskTests(unittest.TestCase):
+    day = datetime.date(2027, 1, 1)
+    header = box("✅ 1월 1일 할 일\n0/2", 720, 720, 1356)
+    add = box("+ 할 일 추가", 720, 870, 1356)
+    first = box("연습", 720, 1020, 1356)
+    second = box("연습", 720, 1170, 1356)
+    end = box("전체 1", 150, 1450, 200)
+
+    def test_assigns_verified_date_and_preserves_duplicate_titles_in_visual_order(self):
+        rows = [self.header, self.add, self.second, self.first, self.end, box("루틴", 720, 1630, 1356)]
+        expected = [dict(id=export.stable_id("task", "2027-01-01", i, "연습"), title="연습",
+                         date="2027-01-01", dateAssigned=True) for i in range(2)]
+        self.assertEqual(expected, export.future_tasks(rows, 1440, 3120, self.day))
+
+    def test_chips_above_the_filter_center_do_not_count_as_tasks(self):
+        rows = [self.header, self.add, self.first, self.second, self.end, box("미완료 1", 390, 1449, 200)]
+        self.assertEqual(2, len(export.future_tasks(rows, 1440, 3120, self.day)))
+
+    def test_scrolled_tag_bar_and_fullscreen_root_dont_hide_actual_tasks(self):
+        rows = [box("페이지",720,1560,1440,3120), self.header, self.add, self.first, self.second,
+                box("건강 3", 100, 1450, 200, 175), box("태그 관리",1100,1450,238,180),
+                box("루틴",720,1700,1356)]
+        self.assertEqual(2, len(export.future_tasks(rows,1440,3120,self.day)))
+
+    def test_verified_expanded_empty_list(self):
+        rows = [dict(self.header, text="✅ 1월 1일 할 일\n0/0"), self.add, self.end]
+        self.assertEqual([], export.future_tasks(rows, 1440, 3120, self.day))
+
+    def test_rejects_other_dates_duplicate_headers_and_completed_items(self):
+        for text in ["✅ 11월 1일 할 일\n0/2", "✅ 1월 11일 할 일\n0/2", "✅ 오늘의 할 일\n0/2",
+                     "✅ 1월 1일 할 일\n1/2", "✅ 1월 1일 할 일\n2/2"]:
+            with self.subTest(text=text), self.assertRaises(export.Stopped):
+                export.future_tasks([dict(self.header, text=text), self.add, self.first, self.second],
+                                    1440, 3120, self.day)
+        with self.assertRaises(export.Stopped):
+            export.future_tasks([self.header, self.header, self.add, self.first, self.second], 1440, 3120, self.day)
+
+    def test_rejects_collapsed_incomplete_or_ambiguous_lists(self):
+        for section in [[self.first, self.second], [self.add, self.first], [self.add, self.add, self.first, self.second],
+                        [self.add, self.first, self.second, box("더보기", 720, 1320, 1356)]]:
+            with self.subTest(section=section), self.assertRaises(export.Stopped):
+                export.future_tasks([self.header, *section, self.end], 1440, 3120, self.day)
+        for change in [dict(text="여러\n줄"), dict(text="잘림…"), dict(text=" "), dict(w=250),
+                       dict(y=1020), dict(y=2450), dict(source="ocr")]:
+            with self.subTest(change=change), self.assertRaises(export.Stopped):
+                export.future_tasks([self.header, self.add, self.first, dict(self.second, **change)], 1440, 3120, self.day)
+
+
+@patch.dict(os.environ, ROUTINE_FUTURE_FROM="", ROUTINE_FUTURE_UNTIL="")
 class ExportTests(unittest.TestCase):
     def test_recognized_schedules_only(self):
         self.assertEqual(31, export.schedule("평일")["days"])
@@ -66,6 +202,18 @@ class ExportTests(unittest.TestCase):
         self.assertEqual({"start": "2027-01-08", "end": ""}, export.detail_fields(texts, "공부"))
         texts[-2] = "2027.01.08~2027.02.28"
         self.assertEqual("2027-02-28", export.detail_fields(texts, "공부")["end"])
+
+    def test_incomplete_lower_card_gets_color_when_fully_visible_next(self):
+        first = [box("진행 중 2", 170, 405, 230), box("기본\n2", 720, 720, 1330),
+                 box("매일\n산책", 381, 2440, 650, 141)]
+        second = [box("매일\n산책", 381, 1310, 650, 617), box("매일\n정리", 381, 2000, 650, 617)]
+        records = []
+        with patch.object(export, "screenshot", create=True), patch.dict(os.environ, ROUTINE_COLORS="1"), \
+                patch.object(export, "press_box"), patch.object(export, "read_timeline", return_value=first), \
+                patch.object(export, "move", return_value=second), patch.object(export,"top"), \
+                patch.object(export, "page_colors", side_effect=[{}, {(381,1310): 3, (381,2000): 1}]):
+            export.collect_status(first,1440,3120,"진행 중",records,"2026-12-31",False)
+        self.assertEqual([3,1], [item.get("color") for item in records])
 
     def test_same_name_in_two_tags_and_an_overlapping_card(self):
         start = [box("진행 중 3", 170, 405, 230), box("학교\n1", 720, 720, 1330),

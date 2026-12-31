@@ -8,6 +8,12 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.toSize
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +26,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -52,6 +64,11 @@ import java.time.temporal.ChronoUnit
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
+private val homeDark @Composable get() = card.luminance() < .5f
+private val countInk @Composable get() = if (homeDark) Color(0xFF676C74) else muted
+private val selectedChip @Composable get() = if (homeDark) Color(0xFFFEFEFE) else ink
+private fun Routine.flexible(date: LocalDate) = forDate(date).mode == "any" && remainingDays(date) > 0
+
 internal fun LocalDate.weekStart(day: Int) = minusDays(Math.floorMod(dayOfWeek.value - day,7).toLong())
 
 internal fun RoutineData.fraction(date: LocalDate, today: LocalDate, includeTasks: Boolean): Float {
@@ -63,6 +80,7 @@ internal fun RoutineData.fraction(date: LocalDate, today: LocalDate, includeTask
     return (daily.count { it.completionKey(date) in checks } + tasks.count { it.key in checks }).toFloat()/count
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun RoutineHome(
     data: RoutineData, date: LocalDate, today: LocalDate, tags: List<String>,
@@ -79,6 +97,8 @@ internal fun RoutineHome(
     var options by remember { mutableStateOf<String?>(null) }
     var detail by remember { mutableStateOf<Pair<String,Int>?>(null) }
     var goal by remember(date) { mutableStateOf<String?>(null) }
+    val feedback = remember(date,layout,group,filter) { CompletionFeedback() }
+    var goalOrigin by remember(date) { mutableStateOf(Offset.Unspecified) }
     val tasks = data.tasksFor(date, today)
     val eligible = data.routines.filter { it.occursOn(date) }
     fun done(r: Routine) = r.completionKey(date) in data.checks
@@ -91,16 +111,35 @@ internal fun RoutineHome(
     }
     if (filter !in choices) LaunchedEffect(filter) { filter="" }
     val groups = when(group) {
-        0 -> listOf("🗓️ 꼭 오늘이 아니어도 돼요" to eligible.filter { it.forDate(date).mode=="any" },
-            "🔥 $prefix 루틴" to eligible.filter { it.forDate(date).mode!="any" })
+        0 -> listOf("🗓️ 꼭 오늘이 아니어도 돼요" to eligible.filter { it.flexible(date) },
+            "🔥 $prefix 루틴" to eligible.filter { !it.flexible(date) })
         1 -> (tags+"").map { tag -> tag.ifBlank { "태그 없음" } to eligible.filter { it.tag==tag } }
         else -> listOf("🔥 $prefix 루틴" to eligible)
     }
     val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    val monthHeight = with(LocalDensity.current) { 49.dp.toPx() }
+    var hiddenMonth by remember(date, monthHeight) { mutableFloatStateOf(0f) }
+    val collapse = remember(scroll, date, monthHeight) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y >= 0f || !scroll.canScrollForward || available.x != 0f) return Offset.Zero
+                val before = hiddenMonth
+                hiddenMonth = (before - available.y).coerceAtMost(monthHeight)
+                return Offset(0f, before - hiddenMonth)
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y <= 0f || scroll.canScrollBackward) return Offset.Zero
+                val before = hiddenMonth
+                hiddenMonth = (before - available.y).coerceAtLeast(0f)
+                return Offset(0f, before - hiddenMonth)
+            }
+        }
+    }
     val entry = remember(date) { HomeTodoEntry(date) }
     DisposableEffect(entry) { onDispose { entry.dismiss() } }
     LaunchedEffect(date, widgetRequested) {
         if (widgetRequested) {
+            hiddenMonth = 0f
             goal = null
             detail = null
             options = null
@@ -112,16 +151,17 @@ internal fun RoutineHome(
         }
         scroll.scrollToItem(0)
     }
-    fun complete(r:Routine) {
-        if (!done(r) && r.forDate(date).goal>1) { goal=r.id; return }
+    fun complete(r:Routine, origin:Offset) {
+        if (!done(r) && r.forDate(date).goal>1) { goalOrigin=origin; goal=r.id; return }
+        feedback.record(r.completionKey(date),origin,r.tint,!done(r))
         if (!done(r) && r.quickNote) detail=r.id to 3
         toggle(r.completionKey(date))
     }
     Box(Modifier.fillMaxSize()) {
         Column {
-            DateHeader(data,date,today,layout,group,widgetRequested,select,
+            DateHeader(data,date,today,layout,group,widgetRequested,{hiddenMonth},select,
                 { entry.dismiss(); layout=(layout+1)%4; expanded=layout==0 }, {group=it},organize)
-            LazyColumn(Modifier.fillMaxSize(), state=scroll,contentPadding=PaddingValues(bottom=90.dp)) {
+            LazyColumn(Modifier.fillMaxSize().nestedScroll(collapse), state=scroll,contentPadding=PaddingValues(bottom=90.dp)) {
                 if(settings.showTodos || entry.text != null) item("tasks") {
                     Column(Modifier.padding(horizontal=12.dp).fillMaxWidth().clip(RoundedCornerShape(23.dp))
                         .background(card).padding(vertical=4.dp)) {
@@ -134,27 +174,37 @@ internal fun RoutineHome(
                                 InlineTodoEntry(entry, today, settings.assignDate, addTodo)
                                 tasks.forEach { task ->
                                     HorizontalDivider(Modifier.padding(horizontal=16.dp),color=line)
-                                    CheckLine(task.title,task.key in data.checks,accent,clockText(task.time),{checkTask(task)},{showTodo(task.id)})
+                                    key(task.id) {
+                                        CheckLine(task.title,task.key in data.checks,accent,clockText(task.time), { origin ->
+                                            feedback.record(task.key,origin,accent,task.key !in data.checks)
+                                            checkTask(task)
+                                        }, {showTodo(task.id)})
+                                    }
                                 }
                             }
                         }
                     }
                     Spacer(Modifier.height(12.dp))
                 }
-                item("filters") {
+                item("panel") {
                     val shape=RoundedCornerShape(topStart=32.dp,topEnd=32.dp)
-                    Row(Modifier.fillMaxWidth().background(card.copy(alpha=.29f),shape)
-                        .horizontalScroll(rememberScrollState()).padding(start=14.dp,end=14.dp,top=27.dp,bottom=16.dp),
+                    Spacer(Modifier.fillMaxWidth().height(27.dp).background(
+                        if(homeDark) Color(0xFF121517) else card.copy(alpha=.29f),shape))
+                }
+                stickyHeader(key="filters") {
+                    Row(Modifier.fillMaxWidth().background(if(homeDark) Color(0xFF121517) else paper)
+                        .horizontalScroll(rememberScrollState()).padding(start=14.dp,end=14.dp,bottom=6.dp),
                         horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         choices.forEach { (key,title) ->
                             val active=filter==key
-                            Box(Modifier.heightIn(min=32.dp).clip(CircleShape).background(if(active) ink else card)
+                            Box(Modifier.heightIn(min=30.dp).clip(CircleShape).background(if(active) selectedChip else card)
                                 .clickable { filter=key }.padding(horizontal=10.dp),contentAlignment=Alignment.Center) {
-                                Text(title,color=if(active) paper else muted,fontSize=12.sp,fontWeight=FontWeight.Bold)
+                                Text(title,color=if(active) card else if(homeDark) Color(0xFFA0A2A7) else muted,fontSize=12.sp,letterSpacing=0.sp,fontWeight=FontWeight.SemiBold)
                             }
                         }
                     }
                 }
+                item("filter-gap") { Spacer(Modifier.height(10.dp)) }
                 if(eligible.isEmpty()) item { Text("＋ 루틴 추가",Modifier.fillMaxWidth().clickable { addRoutine() }.padding(24.dp),color=muted) }
                 groups.forEachIndexed { i,(title,all) ->
                     val visible=all.filter { when(filter) {
@@ -169,14 +219,19 @@ internal fun RoutineHome(
                             .background(if(layout==0) card else Color.Transparent).padding(vertical=5.dp).animateContentSize()) {
                             Header(title,all.count(::done),all.size,null) {}
                             if(layout==0) visible.forEachIndexed { pos,r ->
-                                if(pos>0) HorizontalDivider(Modifier.padding(horizontal=16.dp),color=line)
-                                CheckLine(r.title,done(r),r.tint,r.deadline(date).ifBlank { clockText(r.forDate(date).time) },{complete(r)},{options=r.id})
+                                key(r.id) {
+                                    Column(Modifier.slideOnReorder()) {
+                                        if(pos>0) HorizontalDivider(Modifier.padding(horizontal=16.dp),color=line)
+                                        CheckLine(r.title,done(r),r.tint,r.homeDeadline(date).ifBlank { clockText(r.forDate(date).time) },
+                                            { complete(r,it) },{options=r.id})
+                                    }
+                                }
                             } else {
-                                val cols=if(layout==2 || (layout==1 && all.all { it.forDate(date).mode=="any" })) 2 else 1
+                                val cols=if(layout==2 || (layout==1 && all.all { it.flexible(date) })) 2 else 1
                                 visible.chunked(cols).forEach { pair ->
                                     Row(Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=4.dp), horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                                         pair.forEach { r ->
-                                            RoutineTile(r,date,data.checks,layout,Modifier.weight(1f),{complete(r)},{options=r.id})
+                                            RoutineTile(r,date,data.checks,layout,Modifier.weight(1f),{complete(r,it)},{options=r.id})
                                         }
                                         if(pair.size<cols) Spacer(Modifier.weight(1f))
                                     }
@@ -190,13 +245,14 @@ internal fun RoutineHome(
             }
         }
         Surface(onClick=addRoutine, modifier=Modifier.align(Alignment.BottomEnd).padding(18.dp).size(52.dp)
-            .semantics { contentDescription="루틴 추가" },shape=RoundedCornerShape(21.dp),color=ink,shadowElevation=5.dp) {
-            val color=paper
-            Canvas(Modifier.padding(14.dp)) {
+            .semantics { contentDescription="루틴 추가" },shape=RoundedCornerShape(21.dp),color=selectedChip,shadowElevation=4.dp) {
+            val color=card
+            Canvas(Modifier.padding(15.5.dp)) {
                 drawLine(color,Offset(0f,center.y),Offset(size.width,center.y),3.dp.toPx(),StrokeCap.Round)
                 drawLine(color,Offset(center.x,0f),Offset(center.x,size.height),3.dp.toPx(),StrokeCap.Round)
             }
         }
+        CompletionOverlay(feedback)
     }
     data.routines.find { it.id==options }?.let { r ->
         RoutineActions(r,change,edit,delete,{options=null}) { detail=r.id to it }
@@ -217,7 +273,8 @@ internal fun RoutineHome(
             }
         },confirmButton={ TextButton(onClick={
             change(r.copy(counts=if(count==0 || count==target) r.counts-day else r.counts+(day to count)))
-            if(count==target) {
+            if(count==target && !done(r)) {
+                feedback.record(r.completionKey(date),goalOrigin,r.tint,true)
                 toggle(r.completionKey(date))
                 if(r.quickNote) detail=r.id to 3
             }
@@ -228,7 +285,7 @@ internal fun RoutineHome(
 
 @Composable
 private fun DateHeader(data:RoutineData,date:LocalDate,today:LocalDate,layout:Int,group:Int,widgetRequested:Boolean,
-    select:(LocalDate)->Unit,view:()->Unit,setGroup:(Int)->Unit,organize:(String)->Unit) {
+    hiddenMonth: () -> Float, select:(LocalDate)->Unit,view:()->Unit,setGroup:(Int)->Unit,organize:(String)->Unit) {
     val settings=LocalSettings.current
     val first=remember(settings.weekStart) { LocalDate.of(1,1,1).weekStart(settings.weekStart) }
     fun index(day:LocalDate)=ChronoUnit.WEEKS.between(first,day).toInt()
@@ -248,14 +305,18 @@ private fun DateHeader(data:RoutineData,date:LocalDate,today:LocalDate,layout:In
         select(value)
         scope.launch { pager.animateScrollToPage(index(value)) }
     }
-    Row(Modifier.fillMaxWidth().height(52.dp).padding(start=20.dp,end=8.dp),verticalAlignment=Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clipToBounds().layout { child, constraints ->
+        val row = child.measure(constraints)
+        val hidden = hiddenMonth().toInt().coerceIn(0,row.height)
+        layout(row.width,row.height-hidden) { row.placeRelative(0,-hidden) }
+    }.height(49.dp).padding(start=20.dp,end=8.dp),verticalAlignment=Alignment.CenterVertically) {
         Row(Modifier.clickable { calendar=true }.height(48.dp),verticalAlignment=Alignment.CenterVertically) {
             Text("${month.year}년 ${month.monthValue}월",color=ink,fontSize=21.sp,fontWeight=FontWeight.SemiBold)
             Spacer(Modifier.width(6.dp))
             Chevron(ink)
         }
         Spacer(Modifier.weight(1f))
-        if (thisWeek!=pager.currentPage || date!=today) TextButton(onClick={reveal(today)}) {
+        if (thisWeek!=pager.currentPage) TextButton(onClick={reveal(today)}) {
             Text(if (pager.currentPage>thisWeek) "‹ 오늘" else "오늘 ›",color=accent,fontWeight=FontWeight.Bold)
         } else {
             IconButton(onClick=view) { ViewGlyph(layout) }
@@ -284,17 +345,18 @@ private fun DateHeader(data:RoutineData,date:LocalDate,today:LocalDate,layout:In
                 val marked=d==date
                 val progress=remember(d,data,today,settings.showTodos) { data.fraction(d,today,settings.showTodos) }
                 val ring=if(marked) Color.White else accent
-                val bg=if(marked) Color.White.copy(alpha=.24f) else card
-                val fg=if(marked) Color.White else ink
+                val bg=if(marked) Color.White.copy(alpha=.24f) else line
+                val fg=if(marked) Color.White else if (d==today) accent else ink
                 if (d.year !in 1..9999) Spacer(Modifier.weight(1f)) else
                 Column(Modifier.weight(1f).padding(horizontal=2.dp).clip(CircleShape)
                     .background(if(marked) accent else Color.Transparent)
+                    .then(if(!marked && d==today) Modifier.border(1.dp,accent,CircleShape) else Modifier)
                     .semantics { selected=marked;contentDescription="${d.monthValue}월 ${d.dayOfMonth}일" }
                     .clickable { select(d) }.padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                     Text(days[d.dayOfWeek.value-1],color=fg,fontWeight=FontWeight.SemiBold,fontSize=12.sp,lineHeight=16.sp)
                     Spacer(Modifier.height(4.dp))
                     Box(Modifier.size(40.dp),contentAlignment=Alignment.Center) {
-                        val fraction by animateFloatAsState(progress,label="날짜별 진행률")
+                        val fraction by animateFloatAsState(progress,animationSpec=tween(280),label="날짜별 진행률")
                         Canvas(Modifier.fillMaxSize().padding(2.dp)) {
                             val stroke=Stroke(3.5.dp.toPx(),cap=StrokeCap.Round)
                             if(marked || d<=today) drawCircle(bg,style=stroke)
@@ -341,7 +403,7 @@ private fun Header(title:String,complete:Int,total:Int,expanded:Boolean?,onClick
         Row(Modifier.weight(1f), verticalAlignment=Alignment.CenterVertically) {
             Text(title,color=ink,fontWeight=FontWeight.Bold,fontSize=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis,
                 modifier=Modifier.weight(1f,fill=false))
-            Text("  $complete/$total",color=muted,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
+            Text("  $complete/$total",color=countInk,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
         }
         if(expanded!=null) {
             val angle by animateFloatAsState(if(expanded)180f else 0f,label="목록 펼치기")
@@ -349,6 +411,8 @@ private fun Header(title:String,complete:Int,total:Int,expanded:Boolean?,onClick
         }
     }
 }
+
+internal fun Routine.homeDeadline(date: LocalDate) = if (flexible(date)) deadline(date) else ""
 
 internal fun Routine.deadline(date:LocalDate):String {
     if(forDate(date).mode!="any") return ""
@@ -364,46 +428,54 @@ internal fun clockText(value:String):String {
 
 @Composable
 private fun Dots(name:String,color:Color,action:()->Unit) {
-    Box(Modifier.size(42.dp).semantics { contentDescription="$name 더보기" }
+    Box(Modifier.width(42.dp).height(40.dp).semantics { contentDescription="$name 더보기" }
         .clickable(role=Role.Button,onClick=action),contentAlignment=Alignment.Center) {
         Canvas(Modifier.size(15.dp)) {
-            for (f in listOf(.1f,.5f,.9f)) drawCircle(color,1.6.dp.toPx(),Offset(center.x,size.height*f))
+            for (f in listOf(.1f,.5f,.9f)) drawCircle(color,1.4.dp.toPx(),Offset(center.x,size.height*f))
         }
     }
 }
 
 @Composable
-private fun CheckLine(name:String,done:Boolean,tint:Color,badge:String,toggle:()->Unit,more:()->Unit) {
+private fun CheckLine(name:String,done:Boolean,tint:Color,badge:String,toggle:(Offset)->Unit,more:()->Unit) {
     val fg=if(done) muted else ink
+    var origin by remember { mutableStateOf(Offset.Unspecified) }
     val base=card
     Row(Modifier.fillMaxWidth().padding(start=16.dp,end=3.dp),verticalAlignment=Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).heightIn(min=42.dp).semantics { stateDescription=if(done)"완료" else "미완료" }
-            .clickable(role=Role.Checkbox,onClick=toggle),verticalAlignment=Alignment.CenterVertically) {
-            Canvas(Modifier.size(21.dp)) {
+        Row(Modifier.weight(1f).heightIn(min=40.dp).semantics { stateDescription=if(done)"완료" else "미완료" }
+            .clickable(interactionSource=remember { MutableInteractionSource() },indication=null,role=Role.Checkbox) {
+                toggle(origin)
+            },verticalAlignment=Alignment.CenterVertically) {
+            Canvas(Modifier.size(22.dp).onGloballyPositioned {
+                origin=it.positionInRoot()+it.size.toSize().center
+            }) {
                 if(done) {
                     drawCircle(tint)
                     drawLine(base,Offset(size.width*.26f,size.height*.52f),Offset(size.width*.44f,size.height*.7f),1.7.dp.toPx(),StrokeCap.Round)
                     drawLine(base,Offset(size.width*.44f,size.height*.7f),Offset(size.width*.76f,size.height*.34f),1.7.dp.toPx(),StrokeCap.Round)
-                } else drawCircle(tint,style=Stroke(1.35.dp.toPx()))
+                } else drawCircle(tint,radius=center.x-.7.dp.toPx(),style=Stroke(1.4.dp.toPx()))
             }
-            Text(name,Modifier.weight(1f).padding(horizontal=12.dp),color=fg,fontWeight=FontWeight.Medium,fontSize=14.sp,
+            Text(name,Modifier.weight(1f).padding(horizontal=12.dp),color=fg,fontWeight=FontWeight.Medium,fontSize=15.sp,letterSpacing=0.sp,
                 textDecoration=if(done) TextDecoration.LineThrough else TextDecoration.None,maxLines=2,overflow=TextOverflow.Ellipsis)
             if(badge.isNotBlank()) Text(badge,Modifier.background(line,CircleShape).padding(horizontal=6.dp,vertical=1.dp),
                 color=muted,fontSize=11.sp,lineHeight=14.sp)
         }
-        Dots(name,muted,more)
+        Dots(name,countInk,more)
     }
 }
 
 @Composable
 private fun RoutineTile(r:Routine,date:LocalDate,checks:Set<String>,layout:Int,modifier:Modifier,
-    action:()->Unit,more:()->Unit) {
+    action:(Offset)->Unit,more:()->Unit) {
     val done=r.completionKey(date) in checks
     val color=if(done) Color.White else ink
     val secondary=if(done) Color.White.copy(.85f) else muted
     val bg=if(done) r.tint else card
-    val time=r.deadline(date).ifBlank { clockText(r.forDate(date).time) }
-    Box(modifier.clip(RoundedCornerShape(14.dp)).background(bg).clickable { action() }) {
+    val time=r.homeDeadline(date).ifBlank { clockText(r.forDate(date).time) }
+    var origin by remember { mutableStateOf(Offset.Unspecified) }
+    Box(modifier.clip(RoundedCornerShape(14.dp)).background(bg).onGloballyPositioned {
+        origin=it.positionInRoot()+it.size.toSize().center
+    }.clickable { action(origin) }) {
         Box(Modifier.padding(top=14.dp).width(3.dp).height(28.dp).background(if(done)Color.White else r.tint,CircleShape))
         Column(Modifier.fillMaxWidth().padding(start=13.dp,end=10.dp,top=11.dp,bottom=12.dp)) {
             if(layout!=3) Text(r.frequencyLabel()+"  "+time,Modifier.padding(end=24.dp),fontSize=11.sp,lineHeight=15.sp,color=secondary,maxLines=1)
@@ -453,7 +525,7 @@ private fun InlineTodoEntry(entry: HomeTodoEntry, today: LocalDate, assignDate: 
     val keyboard = LocalSoftwareKeyboardController.current
     val value = entry.text
     val ring = muted.copy(alpha = .42f)
-    val style = TextStyle(color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    val style = TextStyle(color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     fun submit() {
         entry.submit(today, assignDate)?.let(onAdd)
         keyboard?.hide()
@@ -464,7 +536,7 @@ private fun InlineTodoEntry(entry: HomeTodoEntry, today: LocalDate, assignDate: 
             keyboard?.show()
         }
     }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(21.dp)) { drawCircle(ring, style = Stroke(1.35.dp.toPx())) }
+        Canvas(Modifier.size(22.dp)) { drawCircle(ring, radius=center.x-.7.dp.toPx(), style = Stroke(1.4.dp.toPx())) }
         Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
             if (value == null) Text("+ 할 일 추가", style = style, color = muted)
             if (value != null) {

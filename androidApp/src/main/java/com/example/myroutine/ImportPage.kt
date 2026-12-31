@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,6 +37,8 @@ import java.util.UUID
 @Composable
 internal fun ImportPage(snapshot: RoutineData, onApply: (RoutineData) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val account = remember { context.routinePreferences() }
+    val epoch = remember { context.googlePrefs.getString("epoch", "") }
     val scope = rememberCoroutineScope()
     val today = timelineToday()
     var loading by remember { mutableStateOf(false) }
@@ -75,7 +78,7 @@ internal fun ImportPage(snapshot: RoutineData, onApply: (RoutineData) -> Unit, o
                 IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "뒤로" }) {
                     Text("‹", color = ink, fontSize = 30.sp)
                 }
-                Text(if (preview == null) "오늘의 루틴에서 가져오기" else "가져올 항목 선택",
+                Text(if (preview == null) "오늘의 루틴에서 가져오기" else "가져오기 미리보기",
                     color = ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             }
             val current = preview
@@ -83,7 +86,7 @@ internal fun ImportPage(snapshot: RoutineData, onApply: (RoutineData) -> Unit, o
                 LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     item {
                         Text("전송 파일", color = ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("Phone Harness로 만든 오늘의 루틴 전송 파일 또는 나의 루틴 백업을 선택하세요. 선택한 항목만 추가되며 기존 기록은 그대로 남아요.",
+                        Text("Phone Harness로 만든 오늘의 루틴 전송 파일 또는 나의 루틴 백업을 선택하세요. 새 항목을 추가하거나 기존 루틴의 기본색만 바꿀 수 있어요.",
                             Modifier.padding(top = 8.dp), color = ink.copy(.75f), fontSize = 14.sp, lineHeight = 21.sp)
                     }
                     item {
@@ -129,7 +132,11 @@ internal fun ImportPage(snapshot: RoutineData, onApply: (RoutineData) -> Unit, o
                     }
                 }
             } else {
-                ImportPreview(snapshot, current, onApply)
+                ImportPreview(snapshot, current) { updated ->
+                    if (account === context.routinePreferences() && epoch == context.googlePrefs.getString("epoch", "")) {
+                        onApply(updated)
+                    } else onDismiss()
+                }
             }
         }
     }
@@ -138,6 +145,8 @@ internal fun ImportPage(snapshot: RoutineData, onApply: (RoutineData) -> Unit, o
 @Composable
 private fun ColumnScope.ImportPreview(snapshot: RoutineData, incoming: RoutineData, onApply: (RoutineData) -> Unit) {
     val today = timelineToday()
+    val colors = remember(snapshot, incoming) { snapshot.previewColors(incoming) }
+    var confirmColors by remember(snapshot, incoming) { mutableStateOf(false) }
     val candidates = remember(snapshot, incoming) {
         val merged = snapshot.addNew(incoming)
         RoutineData(merged.routines.drop(snapshot.routines.size), merged.todos.drop(snapshot.todos.size), merged.checks - snapshot.checks)
@@ -150,16 +159,27 @@ private fun ColumnScope.ImportPreview(snapshot: RoutineData, incoming: RoutineDa
     fun toggle(key: String) {
         excluded = if (key in excluded) excluded - key else excluded + key
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("선택 $selected / $count", Modifier.weight(1f), color = ink, fontWeight = FontWeight.SemiBold)
-        if (count > 0) TextButton(onClick = {
+    if (count > 0) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("추가할 항목 $selected / $count", Modifier.weight(1f), color = ink, fontWeight = FontWeight.SemiBold)
+        TextButton(onClick = {
             excluded = if (excluded.isEmpty()) {
                 candidates.routines.mapTo(mutableSetOf()) { it.id } + candidates.todos.map { it.key }
             } else emptySet()
         }) { Text(if (excluded.isEmpty()) "전체 해제" else "전체 선택") }
     }
-    if (skipped > 0) Text("중복된 ${skipped}개 항목은 건너뛰었어요.", Modifier.padding(horizontal = 16.dp), color = muted, fontSize = 14.sp)
     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (colors.changes.isNotEmpty()) item {
+            Column(Modifier.fillMaxWidth().background(card, RoundedCornerShape(14.dp)).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("기존 루틴 ${colors.changes.size}개", color = ink, fontWeight = FontWeight.Bold)
+                Text("파일과 일치하는 루틴의 기본색만 바꿔요. 직접 선택한 기본색도 바뀔 수 있어요. 새 항목은 추가하지 않아요.",
+                    color = ink, fontSize = 14.sp, lineHeight = 20.sp)
+                OutlinedButton(onClick = { confirmColors = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("색상만 변경")
+                }
+            }
+        }
+        if (skipped > 0) item { Text("이미 있는 항목 ${skipped}개는 다시 추가하지 않아요.", color = muted, fontSize = 14.sp) }
         if (count == 0) item { Text("새로 추가할 항목이 없어요.", color = ink) }
         if (candidates.routines.isNotEmpty()) {
             item { Text("루틴 ${candidates.routines.size}", color = ink, fontWeight = FontWeight.Bold) }
@@ -171,30 +191,71 @@ private fun ColumnScope.ImportPreview(snapshot: RoutineData, incoming: RoutineDa
             }
         }
         if (candidates.todos.isNotEmpty()) {
-            item { Text("할 일 ${candidates.todos.size}", color = ink, fontWeight = FontWeight.Bold) }
+            item {
+                Text("할 일 ${candidates.todos.size}개", color = ink, fontWeight = FontWeight.Bold)
+                val dates = remember(candidates.todos) { candidates.todos.importDateSummary() }
+                if (dates.isNotEmpty()) Text(dates, color = ink, fontSize = 14.sp)
+            }
             items(candidates.todos, key = { it.key }) { row ->
                 val state = if (row.key in candidates.checks) "완료" else "미완료"
-                val summary = listOf(state, row.date, row.time, row.group).filter { it.isNotBlank() }.joinToString(" · ")
+                val date = if (row.dateAssigned) row.date else "${row.date} (날짜 미지정)"
+                val summary = listOf(date, row.time, state, row.group).filter { it.isNotBlank() }.joinToString(" · ")
                 ImportChoice(row.title, summary, row.key !in excluded) { toggle(row.key) }
             }
         }
     }
-    Button(onClick = { confirm = true }, enabled = selected > 0,
+    if (count > 0) Button(onClick = { confirm = true }, enabled = selected > 0,
         modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp)) {
         Text("${selected}개 가져오기")
+    }
+    if (confirmColors) {
+        AlertDialog(onDismissRequest = { confirmColors = false }, containerColor = card,
+            title = { Text("루틴 ${colors.changes.size}개의 색상만 바꿀까요?") },
+            text = {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item { Text("아래 루틴의 색상만 바뀝니다. 새 항목을 추가하지 않고 완료 기록과 메모를 유지합니다.") }
+                    items(colors.changes, key = { it.id }) { row ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.size(18.dp).background(row.tint, CircleShape)
+                                .semantics { contentDescription = "변경할 색상 ${row.color + 1}번" })
+                            Text(row.title, color = ink)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                confirmColors = false
+                onApply(colors.result)
+            }) { Text("변경하기") } },
+            dismissButton = { TextButton({ confirmColors = false }) { Text("취소") } })
     }
     if (confirm) {
         val chosen = remember(candidates, excluded) {
             candidates.copy(routines = candidates.routines.filterNot { it.id in excluded }, todos = candidates.todos.filterNot { it.key in excluded })
         }
+        val dates = remember(chosen.todos) { chosen.todos.importDateSummary() }
         AlertDialog(onDismissRequest = { confirm = false }, containerColor = card, title = { Text("선택한 항목을 가져올까요?") },
-            text = { Text("루틴 ${chosen.routines.size}개와 할 일 ${chosen.todos.size}개를 추가합니다. 원본 파일과 기존 기록은 변경하지 않습니다.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("루틴 ${chosen.routines.size}개와 할 일 ${chosen.todos.size}개를 추가합니다.")
+                    if (dates.isNotEmpty()) Text(dates)
+                    Text("원본 파일과 기존 기록은 변경하지 않습니다.")
+                }
+            },
             confirmButton = { TextButton(onClick = {
                 confirm = false
                 onApply(snapshot.addNew(chosen))
             }) { Text("가져오기") } },
             dismissButton = { TextButton({ confirm = false }) { Text("취소") } })
     }
+}
+
+internal fun List<Todo>.importDateSummary(): String {
+    val dates = mapNotNull { if (it.dateAssigned) it.date else null }
+    val first = dates.minOrNull() ?: return ""
+    val last = dates.max()
+    val range = if (first == last) first else "$first ~ $last"
+    return "날짜 지정 ${dates.size}개 · $range"
 }
 
 @Composable

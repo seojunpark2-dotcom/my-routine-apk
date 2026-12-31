@@ -46,11 +46,20 @@ internal val card: Color @Composable get() = MaterialTheme.colorScheme.surface
 internal val paper: Color @Composable get() = MaterialTheme.colorScheme.background
 internal val muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 internal val line: Color @Composable get() = MaterialTheme.colorScheme.outlineVariant
-internal val accent = Color(0xFFEC5D40)
+internal val accent = Color(0xFFED5E40)
 internal val days = listOf("월","화","수","목","금","토","일")
-internal val routineColors = listOf(0xFFEA5C40, 0xFF34B4E5, 0xFF35A995, 0xFFFFBD20, 0xFFDF82AE, 0xFF9278D9,
+internal val routineColors = listOf(0xFFED5E40, 0xFF2AB1E7, 0xFF38A896, 0xFFF7B600, 0xFFEC8FB8, 0xFF8E7BD5,
     0xFF9CDCCA, 0xFFB4C7FF, 0xFFF2B6D2, 0xFFB8D99B, 0xFFCFB8F2, 0xFF9DD9F4, 0xFFF5D38B, 0xFFA2DED4,
-    0xFFE6B4E8, 0xFFC7DCA3, 0xFFB9BDF5, 0xFFF1BFAC, 0xFF9BC6E5, 0xFFDFD494, 0xFFBDD2C4, 0xFFE6AFC0)
+    0xFFE6B4E8, 0xFFC7DCA3, 0xFFB9BDF5, 0xFFF1BFAC, 0xFF9BC6E5, 0xFFDFD494, 0xFFBDD2C4, 0xFFE6AFC0,
+    0xFFD597C0, 0xFFE5470A, 0xFF228753, 0xFFF9C700, 0xFF1954A2,
+    0xFFD5BFDA, 0xFFE64313, 0xFF3E53A0, 0xFF299E8D, 0xFFF5C2AE)
+
+internal fun defaultColorChoices(used: List<Int>): List<Int> {
+    val counts = used.groupingBy { it }.eachCount()
+    val choices = 1..5
+    val least = choices.minOf { counts[it] ?: 0 }
+    return choices.filter { (counts[it] ?: 0) == least }
+}
 
 class MainActivity : ComponentActivity() {
     private val prefs get() = routinePreferences()
@@ -95,9 +104,9 @@ class MainActivity : ComponentActivity() {
             val colors = remember(dark) {
                 if (dark) darkColorScheme(primary=accent, onPrimary=Color(0xFF17100D),
                     secondaryContainer=Color(0xFF57372F), onSecondaryContainer=Color(0xFFFFDACE),
-                    background=Color(0xFF111416), surface=Color(0xFF1F2225),
-                    onBackground=Color(0xFFECECEE), onSurface=Color(0xFFECECEE),
-                    onSurfaceVariant=Color(0xFF898E97), outlineVariant=Color(0xFF303437))
+                    background=Color(0xFF101314), surface=Color(0xFF1E2124),
+                    onBackground=Color(0xFFEAEAEC), onSurface=Color(0xFFEAEAEC),
+                    onSurfaceVariant=Color(0xFF81868D), outlineVariant=Color(0xFF2C3034))
                 else lightColorScheme(primary=Color(0xFFC54227), onPrimary=Color.White,
                     secondaryContainer=Color(0xFFFFDDD4), onSecondaryContainer=Color(0xFF643024),
                     background=Color(0xFFF4F5F7),surface=Color.White,
@@ -287,7 +296,14 @@ class MainActivity : ComponentActivity() {
                 dismissButton={ TextButton({ removing=null }) { Text("취소") } })
         }
         when(sheet) {
-            "import" -> ImportPage(snapshot, { applyData(it); sheet="" }, { sheet="" })
+            "import" -> ImportPage(snapshot, { updated ->
+                val applied = applyImportIfCurrent(
+                    snapshot, data(), entrySession, epoch, loadedPrefs === prefs,
+                    widgetRevision, prefs.getLong(WIDGET_REVISION, 0L),
+                ) { applyData(updated) }
+                if (!applied) stale = true
+                sheet = ""
+            }, { sheet = "" })
             "tags","sort" -> Organize(sheet=="tags",tags,snapshot.routines,{sheet=""}) { newTags, original, draft ->
                 val rows = resolveOrder(original, draft, routines.toList())
                 if (rows == null || loadedPrefs !== prefs || loadedEpoch != epoch) {
@@ -365,12 +381,7 @@ class MainActivity : ComponentActivity() {
         }
         TodoDetails(detailId, today) { detailId = null }
     }
-    private fun nextRoutineColor(): Int {
-        val counts = routines.groupingBy { it.color }.eachCount()
-        val pastels = 6..routineColors.lastIndex
-        val leastUsed = pastels.minOf { counts[it] ?: 0 }
-        return pastels.filter { (counts[it] ?: 0) == leastUsed }.random()
-    }
+    private fun nextRoutineColor() = defaultColorChoices(routines.map { it.color }).random()
 
     private fun replaceTodo(todo: Todo, persist: Boolean = true) {
         val index = todos.indexOfFirst { it.id == todo.id }

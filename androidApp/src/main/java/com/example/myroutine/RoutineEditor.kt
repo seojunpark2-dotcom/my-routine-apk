@@ -34,10 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -160,39 +158,6 @@ private fun EditorToggle(label: String, checked: Boolean, change: (Boolean) -> U
     ), thumbContent = {
         Text(if (checked) "✓" else "×", color = if (checked) accent else card, fontSize = 14.sp, lineHeight = 16.sp)
     })
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun EditorColors(index: Int, select: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val color = Color(routineColors[index.coerceIn(routineColors.indices)])
-    val shine = Color.White.copy(alpha = .55f)
-    Box(Modifier.size(44.dp).clip(CircleShape).background(color).border(4.dp, line, CircleShape)
-        .background(Brush.linearGradient(0f to shine, .32f to shine, .33f to shine.copy(alpha = .3f),
-            .5f to shine.copy(alpha = .3f), .51f to Color.Transparent, 1f to Color.Transparent))
-        .semantics { contentDescription = "루틴 색상 변경" }.clickable(role = Role.Button) { open = true })
-    if (open) ModalBottomSheet(onDismissRequest = { open = false }, containerColor = card) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Text("루틴 색상", color = ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(14.dp))
-            routineColors.indices.chunked(6).forEach { row ->
-                Row(Modifier.fillMaxWidth()) {
-                    row.forEach { i ->
-                        val swatch = Color(routineColors[i])
-                        Box(Modifier.weight(1f).aspectRatio(1f).padding(5.dp).clip(CircleShape).background(swatch)
-                            .semantics { contentDescription = "색상 ${i + 1}" }
-                            .selectable(index == i, role = Role.RadioButton) { select(i); open = false },
-                            contentAlignment = Alignment.Center) {
-                            if (index == i) Text("✓", color = if (swatch.luminance() > .4f) Color.Black else Color.White, fontSize = 22.sp)
-                        }
-                    }
-                    repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-            Spacer(Modifier.height(24.dp))
-        }
-    }
 }
 
 @Composable

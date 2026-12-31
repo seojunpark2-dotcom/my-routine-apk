@@ -64,6 +64,15 @@ Get-Content -Raw -Encoding utf8 tools/today_export.py | phone-harness
 
 ## 배포 이력
 
+### 1.5.0
+
+2026-12-31에 게시한 MINOR 업데이트입니다. 할 일 인라인 입력, 주·월·년의 기본값과 복수 선택, 맞춤 간격, 여러 반복 주기, 완료와 취소를 지원하는 홈 위젯 두 종류를 추가했습니다.
+
+- `com.example.myroutine` · versionCode 7 · 1.4.0과 같은 서명입니다. [소스 커밋](https://github.com/seojunpark2-dotcom/my-routine-apk/commit/1b358ceb5ba8a3873df319aa1e1860adb212edd7)에서 빌드했습니다.
+- JVM 테스트 93건과 Python 테스트 13건이 통과했습니다. Android Lint 오류 0건, 경고 40건입니다. 실물폰에서 업데이트 설치와 로그인 유지, 할 일 입력과 새 루틴 작성 화면을 확인했습니다. 위젯의 직접 완료·취소와 스크롤은 같은 실물폰에 설치한 별도 테스트 패키지와 예시 데이터로 확인했습니다. 두 기기 간 실제 동기화는 이번 버전에서 재검증하지 않았습니다.
+- [최신 릴리스로 게시한 APK와 체크섬](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/tag/v1.5.0-debug)을 다시 내려받아 검증했습니다. `my-routine-1.5.0.apk`와 [한글 파일명 ZIP](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.5.0-debug/my-routine-1.5.0.zip) 안의 `나의 루틴 - 1.5.0.apk`는 실물폰 설치본과 동일합니다.
+- APK SHA256은 `56b7ee21d7a156cddcf886816e12cdc8a98b40d59f6d4271b6418412744afcd6`입니다.
+
 ### 1.4.0
 
 2026-12-31에 게시한 MINOR 업데이트입니다. 홈 보기와 타임라인, 내정보를 개편하고 기존 할일목록을 유지했습니다. 선택 가져오기와 계정별 Drive 동기화를 추가했습니다.

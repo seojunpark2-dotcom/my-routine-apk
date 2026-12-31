@@ -97,6 +97,15 @@ Remove-Item Env:ROUTINE_FUTURE_UNTIL
 
 ## 배포 이력
 
+### 1.7.1
+
+2026-12-31에 게시한 PATCH 업데이트입니다. 루틴의 더보기 영역에서 순서 변경이 시작되지 않던 문제를 고쳤습니다. 홈에서 완료와 해제로 항목 위치가 달라질 때 약 0.25초 동안 부드럽게 움직입니다.
+
+- `com.example.myroutine` · versionCode 10 · 1.7.0과 같은 서명입니다. [소스 커밋](https://github.com/seojunpark2-dotcom/my-routine-apk/commit/dd660bd0d7c59511f815d9aaed57d10f8d6d8913)에서 빌드했습니다.
+- JVM 테스트 137건과 Python 테스트 35건이 통과했습니다. Android Lint 오류 0건, 경고 40건입니다. 실물폰에서 목록과 두 열 카드의 더보기 드래그, 짧은 탭, 체크와 해제 후 위치 복원을 확인했습니다. 이미 움직이는 행에서 길게 누르기를 시작하는 예외는 단위 테스트로 검증했습니다.
+- [릴리스의 APK와 체크섬](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/tag/v1.7.1-debug)을 내려받아 확인했습니다. [한글 파일명 ZIP](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.7.1-debug/my-routine-1.7.1.zip) 안의 `나의 루틴 - 1.7.1.apk`도 직접 다운로드 파일과 동일합니다.
+- `my-routine-1.7.1.apk` SHA256은 `cd92093509878f1fe6448b5031cc7ab04611aa7e85ad7830c44de132384731e9`입니다.
+
 ### 1.7.0
 
 2026-12-31에 게시한 MINOR 업데이트입니다. 홈과 할일목록에서 항목을 길게 누른 뒤 끌어다 놓으면 순서가 바뀝니다. 끌던 중 화면을 닫으면 저장하지 않습니다. 다른 기기에서 추가한 항목과 바꾼 순서를 함께 병합합니다.

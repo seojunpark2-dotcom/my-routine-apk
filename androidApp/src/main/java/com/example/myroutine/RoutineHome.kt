@@ -99,7 +99,8 @@ internal fun RoutineHome(
     var goal by remember(date) { mutableStateOf<String?>(null) }
     val feedback = remember(date,layout,group,filter) { CompletionFeedback() }
     var goalOrigin by remember(date) { mutableStateOf(Offset.Unspecified) }
-    val tasks = data.tasksFor(date, today)
+    val tasks = data.tasksFor(date, today).homeOrder(completedLast = true) { it.key in data.checks }
+    val checkedTasks = tasks.count { it.key in data.checks }
     val eligible = data.routines.filter { it.occursOn(date) }
     fun done(r: Routine) = r.completionKey(date) in data.checks
     val checked = eligible.count(::done)
@@ -165,14 +166,15 @@ internal fun RoutineHome(
                 if(settings.showTodos || entry.text != null) item("tasks") {
                     Column(Modifier.padding(horizontal=12.dp).fillMaxWidth().clip(RoundedCornerShape(23.dp))
                         .background(card).padding(vertical=4.dp)) {
-                        Header("✅ $prefix 할 일",tasks.count { it.key in data.checks },tasks.size,expanded) {
+                        Header("✅ $prefix 할 일",checkedTasks,tasks.size,expanded) {
                             entry.dismiss()
                             expanded=!expanded
                         }
                         AnimatedVisibility(expanded,enter=expandVertically(expandFrom=Alignment.Top)+fadeIn(),exit=shrinkVertically(shrinkTowards=Alignment.Top)+fadeOut()) {
                             Column {
                                 InlineTodoEntry(entry, today, settings.assignDate, addTodo)
-                                OrderSection(tasks, Todo::id, true, data, scroll, reorder) { _, task ->
+                                OrderSection(tasks, Todo::id, true, data, scroll, reorder,
+                                    split = tasks.size - checkedTasks) { _, task ->
                                     HorizontalDivider(Modifier.padding(horizontal=16.dp),color=line)
                                     CheckLine(task.title,task.key in data.checks,accent,clockText(task.time), { origin ->
                                         feedback.record(task.key,origin,accent,task.key !in data.checks)
@@ -210,7 +212,7 @@ internal fun RoutineHome(
                         "#open" -> !done(it)
                         "#done" -> done(it)
                         else -> "tag:${it.tag}"==filter
-                    } }.sortedBy { settings.completedLast && done(it) }
+                    } }.homeOrder(settings.completedLast, ::done)
                     if (visible.isNotEmpty()) item("group$i") {
                         Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,bottom=12.dp)
                             .clip(RoundedCornerShape(if(layout==0) 23.dp else 0.dp))

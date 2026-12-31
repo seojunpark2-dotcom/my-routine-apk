@@ -1,7 +1,7 @@
 package com.example.myroutine
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -26,7 +26,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-// The row moves immediately. Keep the paper at the original control, in root coordinates.
+// Keep the paper at the original control while the row slides to its new slot.
 internal class CompletionFeedback {
     val active = mutableStateListOf<Burst>()
 
@@ -94,21 +94,30 @@ internal fun CompletionOverlay(feedback: CompletionFeedback) {
     }
 }
 
-// Key each row by routine id. Track local placement, never viewport scrolling.
+// Local coordinates exclude viewport scrolling. Preserve in-flight translation on rapid undo.
 @Composable
-internal fun Modifier.slideOnReorder(): Modifier {
-    val offset = remember { Animatable(0f) }
+internal fun Modifier.slideOnReorder(slides: MutableIntState): Modifier {
+    val offset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     val scope = rememberCoroutineScope()
-    val previous = remember { floatArrayOf(Float.NaN) }
+    val previous = remember { arrayOf(Offset.Unspecified) }
     return onPlaced { coordinates ->
-        val y = coordinates.positionInParent().y
-        val delta = previous[0] - y
-        previous[0] = y
-        if (delta.isFinite() && delta != 0f) {
+        val next = coordinates.positionInParent()
+        val last = previous[0]
+        previous[0] = next
+        if (last != Offset.Unspecified && last != next) {
+            val start = slideStart(last, next, offset.value)
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                offset.snapTo(offset.value + delta)
-                offset.animateTo(0f, tween(205, easing = FastOutSlowInEasing))
+                slides.intValue++
+                try {
+                    offset.snapTo(start)
+                    offset.animateTo(Offset.Zero, tween(completionSlideMillis, easing = completionEasing))
+                } finally {
+                    slides.intValue--
+                }
             }
         }
-    }.graphicsLayer { translationY = offset.value }
+    }.graphicsLayer {
+        translationX = offset.value.x
+        translationY = offset.value.y
+    }
 }

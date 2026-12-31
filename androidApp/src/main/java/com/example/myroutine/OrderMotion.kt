@@ -1,7 +1,18 @@
 package com.example.myroutine
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+
+internal const val completionSlideMillis = 250
+internal val completionEasing = CubicBezierEasing(.42f, 0f, .58f, 1f)
+
+// Only change the presentation. Unchecking restores the user's manual order.
+internal fun <T> List<T>.homeOrder(completedLast: Boolean, done: (T) -> Boolean) =
+    if (completedLast) sortedBy { done(it) } else this
+
+internal fun slideStart(previous: Offset, next: Offset, inFlight: Offset): Offset =
+    previous + inFlight - next
 
 internal class OrderGesture(private val dragBy: (Offset) -> Unit, private val drop: () -> Unit) {
     private var finished = false
@@ -16,6 +27,10 @@ internal class OrderGesture(private val dragBy: (Offset) -> Unit, private val dr
         return !finished
     }
 }
+
+internal fun orderSource(
+    slots: List<Rect>, down: Offset, tasks: Boolean, moreWidth: Float, slidingAtDown: Boolean = false,
+): Int = if (slidingAtDown) -1 else slots.indexOfFirst { down in it && (!tasks || down.x <= it.right - moreWidth) }
 
 internal fun orderRange(size: Int, split: Int, from: Int) =
     if (from < split) 0 until split else split until size

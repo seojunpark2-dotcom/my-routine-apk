@@ -113,17 +113,23 @@ internal fun <T> OrderSection(
         }
     }
 
+    val slides = remember { mutableIntStateOf(0) }
     val gestures = Modifier.pointerInput(data, ids, split, columns, tiles) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            // The slot under the finger may belong to a different item when the hold timer ends.
+            val slidingAtDown = slides.intValue > 0
             val hold = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
             val parent = host?.takeIf { it.isAttached } ?: return@awaitEachGesture
             val slots = bounds.map { child ->
                 if (child == null || !child.isAttached) return@awaitEachGesture
                 Rect(parent.localPositionOf(child, Offset.Zero), child.size.toSize())
             }
-            val from = slots.indexOfFirst { down.position in it }
-            if (from < 0 || down.position.x > slots[from].right - 40.dp.toPx()) return@awaitEachGesture
+            val from = orderSource(slots, down.position, tasks, 40.dp.toPx(), slidingAtDown)
+            if (from < 0) {
+                if (slidingAtDown) trackOrder(hold.id, {}, {})
+                return@awaitEachGesture
+            }
             val range = orderRange(ids.size, split, from)
             val active = RowDrag(slots, range, from, hold.position, columns > 1)
             if (range.first != range.last) {
@@ -138,51 +144,58 @@ internal fun <T> OrderSection(
         }
     }
 
-    @Composable fun cell(index: Int, base: Modifier) {
-        key(ids[index]) {
-            val active = drag
-            val held = active?.from == index
-            val range = orderRange(ids.size, split, index)
-            val shift = key(active) {
-                animateOffsetAsState(active?.shift(index, gap) ?: Offset.Zero, tween(145), label = "order")
-            }
-            val shape = RoundedCornerShape(if (tiles) 14.dp else 10.dp)
-            val placement = if (!tasks && !tiles && active == null) Modifier.slideOnReorder() else Modifier
-            Box(base.zIndex(if (held) 1f else 0f).onGloballyPositioned { bounds[index] = it }
-                .semantics {
-                    customActions = buildList {
-                        if (index > range.first) add(CustomAccessibilityAction("앞으로 이동") { move(index, index - 1) })
-                        if (index < range.last) add(CustomAccessibilityAction("뒤로 이동") { move(index, index + 1) })
+    // Keep the same parent and key when a card crosses a row boundary.
+    Layout(modifier = Modifier.fillMaxWidth().onGloballyPositioned { host = it }.then(gestures), content = {
+        items.indices.forEach { index ->
+            key(ids[index]) {
+                val active = drag
+                val held = active?.from == index
+                val range = orderRange(ids.size, split, index)
+                val shift = key(active) {
+                    animateOffsetAsState(active?.shift(index, gap) ?: Offset.Zero, tween(145), label = "order")
+                }
+                val shape = RoundedCornerShape(if (tiles) 14.dp else 10.dp)
+                val placement = if (active == null) Modifier.slideOnReorder(slides) else Modifier
+                Box(Modifier.zIndex(if (held) 1f else 0f).onGloballyPositioned { bounds[index] = it }
+                    .semantics {
+                        customActions = buildList {
+                            if (index > range.first) add(CustomAccessibilityAction("앞으로 이동") { move(index, index - 1) })
+                            if (index < range.last) add(CustomAccessibilityAction("뒤로 이동") { move(index, index + 1) })
+                        }
+                    }.then(placement)) {
+                    Column(Modifier.fillMaxWidth().graphicsLayer {
+                        val offset = if (held) active!!.translation() else shift.value
+                        translationX = offset.x
+                        translationY = offset.y
+                        if (held) {
+                            shadowElevation = 8.dp.toPx()
+                            this.shape = shape
+                        }
+                    }.then(if (held) Modifier.background(card, shape) else Modifier)) {
+                        content(index, items[index])
                     }
-                }.then(placement)) {
-                Column(Modifier.fillMaxWidth().graphicsLayer {
-                    val offset = if (held) active!!.translation() else shift.value
-                    translationX = offset.x
-                    translationY = offset.y
-                    if (held) {
-                        shadowElevation = 8.dp.toPx()
-                        this.shape = shape
-                    }
-                }.then(if (held) Modifier.background(card, shape) else Modifier)) {
-                    content(index, items[index])
                 }
             }
         }
-    }
-
-    Column(Modifier.fillMaxWidth().onGloballyPositioned { host = it }.then(gestures)) {
-        if (!tiles) {
-            items.indices.forEach { cell(it, Modifier.fillMaxWidth()) }
-        } else {
-            for (start in items.indices step columns) {
-                val raised = drag?.from?.let { it in start until start + columns } == true
-                Row(Modifier.fillMaxWidth().zIndex(if (raised) 1f else 0f).padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    repeat(columns) { col ->
-                        if (start + col < items.size) cell(start + col, Modifier.weight(1f))
-                        else Spacer(Modifier.weight(1f))
-                    }
+    }) { cells, constraints ->
+        val inset = if (tiles) 4.dp.roundToPx() else 0
+        val spacing = if (columns == 2) 7.dp.roundToPx() else 0
+        val available = (constraints.maxWidth - 2 * inset - spacing).coerceAtLeast(0)
+        val width = available / columns
+        val rows = cells.mapIndexed { index, cell ->
+            val cellWidth = width + if (index % columns == 0) available % columns else 0
+            cell.measure(constraints.copy(minWidth = cellWidth, maxWidth = cellWidth, minHeight = 0))
+        }.chunked(columns)
+        val heights = rows.map { row -> row.maxOf { it.height } + 2 * inset }
+        layout(constraints.maxWidth, heights.sum().coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            var y = inset
+            rows.forEachIndexed { index, row ->
+                var x = inset
+                row.forEach { cell ->
+                    cell.placeRelative(x, y)
+                    x += cell.width + spacing
                 }
+                y += heights[index]
             }
         }
     }

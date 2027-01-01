@@ -110,6 +110,16 @@ Remove-Item Env:ROUTINE_FUTURE_UNTIL
 
 ## 배포 이력
 
+### 1.10.0
+
+2027-01-01에 게시한 MINOR 업데이트입니다. 루틴별 **완료할 때까지 유지** 설정을 추가했습니다. 기존 루틴과 새 루틴 모두 기본 꺼짐이며, 주기 중 아무때나 루틴은 이 설정을 사용하지 않습니다. 완료한 할 일과 루틴은 홈에서 실제 체크한 날짜를 선택해 다시 볼 수 있습니다.
+
+- `com.example.myroutine` · versionCode 15 · 1.9.0과 같은 서명입니다. [소스 커밋](https://github.com/seojunpark2-dotcom/my-routine-apk/commit/b1d7f40ff4b19eb36dc596fe2d93be3d57444854)에서 빌드했습니다.
+- **여러 기기에서 동기화한다면 모두 1.10.0 이상으로 업데이트하세요.** 1.9.0은 지난 날짜의 완료 할 일을 자동 삭제할 수 있습니다.
+- JVM 177건과 Python 35건이 통과했습니다. Android Lint 오류 0건, 경고 36건입니다. 실물폰에서 요일별 표시와 스위치를 확인하고, 별도 테스트 앱에서 날짜 전환 후 앱을 재시작해 전날의 완료 기록을 확인했습니다. 두 기기 간 실제 동기화는 시험하지 않았습니다.
+- [1.10.0 릴리스와 체크섬](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/tag/v1.10.0-debug) · [1.10.0 한글 파일명 ZIP](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.10.0-debug/my-routine-1.10.0.zip)
+- 실물폰 설치본과 GitHub에서 다시 내려받은 APK의 SHA256은 `804e568116852cfc81614a60293397c076a001064ccf60aaee21caf04ef241bb`로 일치합니다.
+
 ### 1.9.0
 
 2027-01-01에 게시한 MINOR 업데이트입니다. 할 일 점 세 개로 순서를 바꾸고, 미완료 루틴을 이월하는 기능을 추가했습니다. 완료 당일에는 체크를 유지하고 다음 날부터 할 일은 삭제하며 루틴은 다음 주기에 다시 표시합니다.

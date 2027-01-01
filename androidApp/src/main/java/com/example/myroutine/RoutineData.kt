@@ -70,13 +70,6 @@ internal data class RoutineData(
 
 private fun Routine.identity() = copy(id="", notes=emptyMap(), counts=emptyMap(), completedOn=emptyMap())
 
-internal fun RoutineData.withoutExpiredTodos(today: LocalDate): RoutineData {
-    val expired = todos.asSequence().filter { it.key in checks && LocalDate.parse(it.date) < today }
-        .map { it.key }.toSet()
-    if (expired.isEmpty()) return this
-    return copy(todos = todos.filterNot { it.key in expired }, checks = checks - expired)
-}
-
 internal fun RoutineData.setRoutineChecked(key: String, day: LocalDate, checked: Boolean): RoutineData {
     if ((key in checks) == checked) return this
     val id = key.substringBefore(':')

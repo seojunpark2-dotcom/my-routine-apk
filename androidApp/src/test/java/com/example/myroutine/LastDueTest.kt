@@ -30,13 +30,27 @@ class LastDueTest {
         assertEquals(saturday.plusWeeks(1), saturdayOnly.listDue(saturday.plusWeeks(1), saturday.plusWeeks(1), checked))
     }
 
-    @Test fun turningOffPreservesAnEarlierScheduleAndAnActualCheckToday() {
+    @Test fun offScheduleCheckStaysInHistoryButDoesNotCreateAnOccurrenceToday() {
         val friday = LocalDate.parse("2027-01-01")
         val previous = LocalDate.parse("2026-12-26")
         val row = daily.copy(start = "2026-03-01", repeat = "weekly", dayMask = 32)
         assertEquals(previous, row.listDue(previous, friday, emptySet()))
-        val completed = row.copy(completedOn = mapOf("2026-12-26" to "2027-01-01"))
-        assertEquals(previous, completed.listDue(friday, friday, setOf("r:2026-12-26")))
+        for (mask in listOf(32, 96)) {
+            val routine = row.copy(dayMask = mask)
+            val due = if (mask == 32) previous else previous.plusDays(1)
+            val key = routine.completionKey(due)
+            val data = RoutineData(listOf(routine), emptyList(), emptySet()).setRoutineChecked(key, friday, true)
+            val completed = data.routines.single()
+            assertNull(completed.listDue(friday, friday, data.checks))
+            assertTrue(data.widgetRows(false, friday, true).isEmpty())
+            assertEquals(data, data.setWidgetChecked(false, friday, key, false))
+            assertEquals(setOf(friday), completed.recordedDates(data.checks))
+            assertEquals(due, completed.listDue(friday, friday.plusDays(1), data.checks))
+            assertFalse(data.widgetRows(false, friday.plusDays(1), true).single().checked)
+            assertEquals(mask == 96, data.widgetRows(false, friday.plusDays(2), true).isNotEmpty())
+            assertEquals(due, completed.copy(keepFrom = due.toString()).listDue(friday, friday, data.checks))
+            assertNull(completed.copy(keepFrom = friday.toString()).listDue(friday, friday, data.checks))
+        }
         val weekly = row.copy(mode = "any")
         assertEquals(friday, weekly.listDue(friday, friday, emptySet()))
         assertNull(weekly.listDue(friday, friday, setOf("r:2026-12-28")))

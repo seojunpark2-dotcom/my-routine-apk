@@ -72,20 +72,29 @@ class HomeTest {
         }
     }
 
-    @Test fun onlyCheckedPastTasksAreRemovedWithTheirKeys() {
+    @Test fun overdueTaskAndRoutineStayCheckedOnlyOnTheirActualDayAfterReload() {
         val r = Routine("a", "매일", 127, start = "2026-12-01")
         val task = Todo("a", "할 일", "2026-12-30")
         val next = task.copy(id = "b", date = "2027-01-01")
         val pending = task.copy(id = "c")
         val data = RoutineData(listOf(r),listOf(task, next, pending),setOf("a:2026-12-31"))
         val checked = data.setWidgetChecked(true, thursday, task.key, true)
-        assertSame(checked, checked.withoutExpiredTodos(thursday))
         val tomorrow = thursday.plusDays(1)
-        val refreshed = decodeData(encodeData(checked.withoutExpiredTodos(tomorrow)))
-        assertEquals(data.copy(todos = listOf(next, pending)), refreshed)
-        assertEquals(refreshed, mergeData(checked, refreshed, checked, ConflictResolution.ASK))
+        val prefs = memoryPreferences()
+        prefs.edit().putRoutineData(checked).apply()
+        val refreshed = prefs.readRoutineData()
+        assertEquals(checked, refreshed)
+        assertEquals(checked, mergeData(data, decodeData(encodeData(refreshed)), data, ConflictResolution.ASK))
+        assertEquals(listOf(task.completedOn(thursday)), refreshed.tasksFor(thursday, tomorrow))
+        assertTrue(task.key in refreshed.checks)
+        assertTrue(refreshed.tasksFor(thursday.minusDays(1), tomorrow).isEmpty())
+        assertEquals(1f, refreshed.fraction(thursday, tomorrow, true))
+        assertEquals(listOf(next, pending), refreshed.tasksFor(tomorrow, tomorrow))
+        assertEquals(listOf(next, pending), refreshed.todoGroups(tomorrow)[tomorrow])
+        assertEquals(listOf(next.key, pending.key), refreshed.widgetRows(true, tomorrow, true).map { it.key })
+        assertSame(refreshed, refreshed.setWidgetChecked(true, tomorrow, task.key, false))
         assertFalse(refreshed.widgetRows(false, tomorrow, true).single().checked)
-        assertEquals(2,refreshed.tasksFor(tomorrow, tomorrow).size)
+        assertEquals(listOf(task.completedOn(thursday)), refreshed.tasksFor(thursday, tomorrow.plusMonths(2)))
     }
 
     @Test fun previewsDoNotInventOverdueRowsButHistoryShowsTheLateCheck() {

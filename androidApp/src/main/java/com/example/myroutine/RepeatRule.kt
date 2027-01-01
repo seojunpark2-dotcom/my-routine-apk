@@ -92,17 +92,18 @@ internal fun Routine.lastDue(date: LocalDate): LocalDate? {
 internal val Routine.allowsCarry: Boolean
     get() = mode != "any" && additional.none { it.mode == "any" }
 
-// Only carry occurrences scheduled since opt-in. Always preserve the actual completion day.
+// A late check belongs in history. Today it can only appear for an eligible carry.
 internal fun Routine.listDue(date: LocalDate, today: LocalDate, checks: Set<String>): LocalDate? {
     val carry = date == today && keepFrom.isNotEmpty() && allowsCarry
-    if (!carry && !occursOn(date) && date.toString() !in completedOn.values) return null
+    if (!carry && !occursOn(date) && (date >= today || date.toString() !in completedOn.values)) return null
     val due = lastDue(date) ?: return null
+    if (carry && due < date && due < LocalDate.parse(keepFrom)) return null
     val key = completionKey(due)
     if (key in checks) {
         val period = key.substringAfter(':')
         val actual = completedOn[period] ?: maxOf(period, start)
         if (date.toString() != actual) return null
-    } else if (due < date && (!carry || due < LocalDate.parse(keepFrom))) {
+    } else if (due < date && !carry) {
         return null
     }
     return due

@@ -234,11 +234,6 @@ class MainActivity : ComponentActivity() {
             previous = today
             refreshWidgets(data())
         }
-        LaunchedEffect(today, snapshot.todos, snapshot.checks) {
-            val current = data()
-            val retained = current.withoutExpiredTodos(today)
-            if (retained !== current) applyData(retained)
-        }
         val tags = (extras + routines.map { it.tag }).filter { it.isNotBlank() }.distinct()
         fun change(item: Routine) {
             val i = routines.indexOfFirst { it.id == item.id }

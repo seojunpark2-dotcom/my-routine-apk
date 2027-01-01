@@ -1,9 +1,9 @@
 import { prepare } from './model.mjs'
 
-export async function connect(api, expectedOwner) {
+export async function connect(api, matchesOwner) {
   const owner = await api.owner()
-  if (expectedOwner && owner.permissionId !== expectedOwner) {
-    throw Error('기존 계정으로 다시 로그인해 주세요. 계정을 바꾸려면 먼저 로그아웃하세요.')
+  if (matchesOwner && !await matchesOwner(owner.permissionId)) {
+    throw Error('기존 계정과 달라 기록을 열지 않았어요. 사용할 계정으로 새로 로그인해 주세요.')
   }
   let snapshot = await api.load()
   if (!snapshot) throw Error('동기화 파일이 없어요. Android 앱의 내정보에서 같은 계정으로 먼저 동기화해 주세요.')

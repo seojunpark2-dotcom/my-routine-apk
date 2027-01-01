@@ -95,13 +95,14 @@
   <div class="dialogTitle"><h2 id="infoTitle"></h2><button data-close aria-label="닫기"><svg class="icon"><use href="#x"/></svg></button></div>
   <section id="help" hidden>
     <ol><li>Android 앱을 1.10.0 이상으로 업데이트한 뒤 <b>내정보</b>에서 Google 계정을 연결하고 먼저 동기화해 주세요.</li>
-    <li>웹에서 같은 계정으로 로그인하고 앱 전용 데이터 접근을 허용해 주세요. 팝업이 차단되면 이 사이트의 팝업을 허용해 주세요.</li>
+    <li>웹에서 같은 계정으로 로그인하고 앱 전용 데이터 접근을 허용해 주세요. Google 인증 후 이 화면으로 돌아와요.</li>
     <li>원형 체크 버튼으로 완료하고 오른쪽 점 세 개를 눌러 수정하세요. 웹에서 저장하면 Drive에 반영돼요. 휴대폰에서는 자동 동기화를 켜거나 직접 동기화해 주세요.</li></ol>
     <p>웹의 날짜는 기기 현지 자정에 바뀌어요. 알림과 맞춤 반복 설정은 Android에서 관리해 주세요.</p>
   </section>
   <section id="privacy" hidden>
     <p>Google Drive 앱 전용 데이터 권한으로 나의 루틴의 할 일, 루틴, 메모와 완료 기록을 읽고 저장합니다. 계정 표시에 Drive가 제공하는 이메일 주소를 사용합니다.</p>
-    <p>Google 로그인 토큰과 일정은 현재 탭의 메모리에서만 처리합니다. 로그아웃하거나 새로고침하면 웹의 로그인 정보가 사라지며 Drive 기록은 유지됩니다. 체험 기록은 동기화되지 않습니다.</p>
+    <p>로그인 요청을 확인하기 위한 일회용 값을 현재 탭의 세션 저장소에 보관하고 인증 후 지웁니다. Vercel의 로그인 함수는 Google 인증 코드를 접근 토큰으로 교환해 현재 탭에 전달하며 토큰을 저장하지 않습니다.</p>
+    <p>일정과 접근 토큰은 브라우저 메모리에서만 유지합니다. 로그아웃하거나 새로고침하면 웹의 로그인 정보가 사라지며 Drive 기록은 유지됩니다. 체험 기록은 동기화되지 않습니다.</p>
     <p>이 사이트는 Vercel에서 제공하며 방문 시 일반적인 접속 정보가 호스팅 서비스에 전달됩니다. 기록은 브라우저에서 Google로 직접 전송합니다.</p>
     <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Google 계정에서 연결 관리</a>
   </section>

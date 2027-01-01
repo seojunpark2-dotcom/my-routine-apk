@@ -1,3 +1,4 @@
+import { authorize, redeem } from './login.mjs'
 import { timeline } from './timeline.mjs'
 import { openMonth } from './month.mjs'
 import { actualDate, remainingDays, dayRows, toggle, repeatLabel } from './calendar.mjs'
@@ -69,50 +70,42 @@ function enter(next) {
   render()
 }
 
-function login() {
+async function login() {
   if (signingIn || session?.busy) return
-  const oauth = window.google?.accounts?.oauth2
-  const message = $('notice')
-  if (!oauth) {
-    message.textContent = 'Google 로그인을 불러오지 못했어요. 연결 상태를 확인하고 잠시 뒤 다시 눌러 주세요.'
-    loadGoogle()
+  if (location.origin !== 'https://myrtn.vercel.app') {
+    location.assign('https://myrtn.vercel.app/')
     return
   }
-  message.textContent = 'Google 계정을 연결하고 있어요…'
-  signingIn = true
-  lock(true)
-  const finish = error => {
-    signingIn = false
-    message.textContent = error || ''
-    lock(false)
-  }
   try {
-    const client = oauth.initTokenClient({
-      client_id:'578828384430-si4hgansfkupmmgfhgvlj4scmnfkm7ko.apps.googleusercontent.com',
-      scope:'https://www.googleapis.com/auth/drive.appdata',
-      include_granted_scopes:false,
-      callback:async result=>{
-        if (result.error || !result.access_token) return finish('Google 로그인을 완료하지 못했어요. Drive의 앱 데이터 접근을 허용해 주세요.')
-        try {
-          const next = await connect(drive(result.access_token), session?.owner?.permissionId)
-          finish()
-          enter(next)
-        } catch (error) { finish(error.message) }
-      },
-      error_callback:()=>finish('로그인 창이 닫혔어요. 팝업을 허용하고 다시 시도해 주세요.')
-    })
-    client.requestAccessToken({prompt:'select_account'})
-  } catch { finish('Google 로그인 창을 열 수 없어요. 브라우저에서 팝업을 허용해 주세요.') }
+    signingIn = true
+    lock(true)
+    const url = await authorize(sessionStorage,{owner:session?.owner?.permissionId})
+    location.assign(url.href)
+  } catch {
+    signingIn = false
+    lock(false)
+    $('notice').textContent = '로그인을 시작하지 못했어요. 이 사이트의 세션 저장소를 허용해 주세요.'
+  }
 }
 
-function loadGoogle() {
-  if (document.getElementById('gis')) return
-  const script = element('script')
-  script.id = 'gis'
-  script.src = 'https://accounts.google.com/gsi/client'
-  script.onerror = () => script.remove()
-  document.head.append(script)
+async function onReturn() {
+  const params = new URLSearchParams(location.search)
+  if (!params.has('code') && !params.has('error')) return
+  history.replaceState(null,'','/')
+  $('notice').textContent = 'Google 계정을 연결하고 있어요…'
+  signingIn = true
+  lock(true)
+  try {
+    const {token,matchesOwner} = await redeem(params,sessionStorage)
+    enter(await connect(drive(token),matchesOwner))
+  } catch (error) {
+    $('notice').textContent = /[가-힣]/.test(error.message) ? error.message : '계정 연결에 실패했어요. 다시 로그인해 주세요.'
+  } finally {
+    signingIn = false
+    lock(false)
+  }
 }
+
 function lock(locked) {
   for (const id of ['login','demo','sync','logout','save','remove','delete']) $(id).disabled = locked
   $('fab').disabled = locked
@@ -183,7 +176,7 @@ $('demo').onclick = demo
 $('trial').onclick = ()=>go('profile')
 $('notice').onclick = ()=>{ if (!signingIn) $('notice').textContent = '' }
 $('notice').onkeydown = e=>{ if (['Enter',' '].includes(e.key)) $('notice').click() }
-if (location.hostname === 'myrtn.vercel.app') loadGoogle()
+window.addEventListener('pageshow',event=>{if(event.persisted) location.reload()})
 
 function choose(date) {
   if (date?.length !== 10 || date < minDay || date > maxDay) return
@@ -550,3 +543,4 @@ window.addEventListener('beforeunload',event=>{
   }
 })
 render()
+onReturn()

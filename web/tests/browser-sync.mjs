@@ -1,3 +1,31 @@
+// Use a fresh ego-browser tab. Intercept same-tab navigation before leaving the site.
+export async function verifyLogin(page,url='https://myrtn.vercel.app/') {
+  try {
+    await page.goto(url)
+    await page.waitForFunction(()=>document.querySelector('#lists')?.childElementCount>0)
+    await page.evaluate(()=>{
+      navigation.addEventListener('navigate',event=>{
+        const target=new URL(event.destination.url)
+        if (target.origin!=='https://accounts.google.com') return
+        event.preventDefault()
+        const pending=JSON.parse(sessionStorage.getItem('routine:login'))
+        window.correctState=target.pathname==='/o/oauth2/v2/auth' &&
+          target.searchParams.get('state')===pending.state && target.searchParams.get('response_type')==='code'
+      },{once:true})
+    })
+    await page.click('#login')
+    await page.waitForFunction(()=>window.correctState===true,undefined,{timeout:5000})
+    await page.evaluate(()=>{
+      const {state}=JSON.parse(sessionStorage.getItem('routine:login'))
+      location.assign('/?'+new URLSearchParams({state,error:'access_denied'}))
+    })
+    await page.waitForFunction(()=>!location.search && !sessionStorage.getItem('routine:login') &&
+      document.querySelector('#notice')?.textContent.includes('취소') && !document.querySelector('#login').disabled)
+  } finally {
+    await page.close()
+  }
+}
+
 // Pass two fresh ego-browser pages and the local web/public server URL.
 // Only synthetic records are shared between tabs. No network access to Google.
 export async function verifySync(a,b,url) {
@@ -13,15 +41,13 @@ export async function verifySync(a,b,url) {
   const click = async (page,name)=>page.click(await find(page,name))
   try {
     for (const page of [a,b]) {
-      await page.goto(url)
-      await page.evaluate(({origin,key})=>{
+      function fixture({origin,key}) {
         if (location.origin!==origin) throw Error('Unexpected origin')
         localStorage[key] ??= JSON.stringify({v:1,data:{schema:1,items:[],todos:[],checks:[]}})
-        window.google = {accounts:{oauth2:{initTokenClient:({callback})=>({
-          requestAccessToken:()=>callback({access_token:'mock'})
-        })}}}
+        sessionStorage.setItem('routine:login',JSON.stringify({state:'test',verifier:'x'.repeat(43),now:Date.now()}))
         window.mockRequests = 0
         window.fetch = async (path,req)=>{
+          if (path==='/api/oauth') return Response.json({access_token:'mock'})
           window.mockRequests++
           const file = JSON.parse(localStorage[key])
           if (path.includes('/about?')) return Response.json({user:{emailAddress:'demo@example.test',permissionId:'test'}})
@@ -34,8 +60,11 @@ export async function verifySync(a,b,url) {
           if (path.endsWith('alt=media')) return Response.json(file.data)
           throw Error('Unexpected request')
         }
-      },{origin,key})
-      await click(page,'Google로 로그인')
+      }
+      await page.cdp('Page.addScriptToEvaluateOnNewDocument',{
+        source:'('+fixture.toString()+')('+JSON.stringify({origin,key})+')'
+      })
+      await page.goto(url+'?code=sample&state=test')
       await page.waitForFunction(()=>document.querySelector('#visitor').hidden)
     }
     await click(a,'할 일 추가')

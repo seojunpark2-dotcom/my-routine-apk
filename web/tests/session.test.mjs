@@ -25,7 +25,7 @@ test('다음 저장은 이전 저장 및 새로고침이 반환한 ETag를 사�
 
 test('폰에서 먼저 동기화해야 하며 다른 계정 재연결을 거부한다',async()=>{
   await assert.rejects(connect({owner,load:async()=>null}),/Android/)
-  await assert.rejects(connect({owner,load},'another'),/계정/)
+  await assert.rejects(connect({owner,load},async id=>id==='another'),/계정/)
 })
 test('동시에 편집 중인 기록에 저장이 실패하면 화면에 반영하지 않는다', async()=>{
   const api = {owner,load,save:async(s,next)=>{

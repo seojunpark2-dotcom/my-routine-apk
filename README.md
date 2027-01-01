@@ -1,8 +1,19 @@
-[나의 루틴 1.10.0 APK 다운로드](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.10.0-debug/my-routine-1.10.0.apk)
+[나의 루틴 웹 열기](https://myrtn.vercel.app) · [웹 브랜치 소스 ZIP 다운로드](https://github.com/seojunpark2-dotcom/my-routine-apk/archive/refs/heads/web-sync.zip) · [나의 루틴 1.10.0 APK 다운로드](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.10.0-debug/my-routine-1.10.0.apk)
 
 # 나의 루틴
 
 오늘 할 일과 반복 루틴을 한 화면에서 확인하고 날짜별 기록을 돌아보는 Android 앱입니다. 로그인 없이도 쓸 수 있습니다. 광고와 인앱 결제는 없습니다.
+
+## 웹에서 이어서 쓰기
+
+1. 휴대폰에서 나의 루틴 1.10.0 이상을 열고 **내정보 → Google 계정 동기화**에서 먼저 동기화합니다. 기기에만 있는 기록도 옮기려면 첫 로그인 때 복사를 선택하세요.
+2. [myrtn.vercel.app](https://myrtn.vercel.app)에서 **Google로 로그인**을 누르고 같은 계정의 앱 전용 데이터 접근을 허용합니다. 파일이 없거나 여러 개인 경우 웹에서는 새 파일을 만들거나 덮어쓰지 않습니다.
+3. 홈에서 항목을 눌러 완료하거나 해제합니다. 점 세 개를 눌러 내용을 바꾸고, **＋**로 새 루틴을 추가합니다. 모든 루틴은 **타임라인**에서 상태별로 확인할 수 있습니다.
+4. 저장할 때마다 Drive의 변경 여부를 확인합니다. 다른 기기에서 먼저 저장했다면 입력한 내용을 따로 복사한 뒤 **내정보 → 지금 동기화**로 최신 기록을 불러와 다시 수정합니다. 웹은 돌아왔을 때와 활성 탭에서 1분마다 갱신합니다. 앱에서는 자동 동기화를 켜거나 직접 동기화합니다.
+
+브라우저의 현지 자정을 기준으로 표시하며 복합 반복 설정과 알림은 Android 앱에서 관리합니다. 웹은 온라인에서 동작합니다. 로그인과 기록은 탭 메모리에서만 유지하며 새로고침하면 다시 로그인해야 합니다. **예시로 둘러보기**에서 만든 기록은 저장되지 않습니다. 자세한 내용은 웹의 **내정보 → 개인정보 처리방침**에서 확인하세요.
+
+웹 소스는 `web-sync` 브랜치에 있습니다. Node.js 24에서 `node --test web/tests/*.test.mjs`로 검사합니다. 로컬에서는 `python -m http.server 8080 --bind 127.0.0.1 --directory web/public`로 예시 화면을 확인할 수 있습니다. Google 로그인은 등록된 프로덕션 주소 전용입니다. Vercel의 프로젝트 루트는 `web`, 공개 폴더는 `public`입니다.
 
 ## 설치와 업데이트
 

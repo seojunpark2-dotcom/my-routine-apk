@@ -1,0 +1,74 @@
+.monthPicker {
+  width: min(372px, 94vw);
+  padding: 20px 14px 10px;
+  color: var(--ink);
+  background: var(--card, white);
+  border-radius: 16px;
+}
+.monthPicker strong { margin-left: 8px; font-size: 15px }
+.monthPicker .monthHeading {
+  margin: 18px -14px 0;
+  padding: 0 22px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 29px;
+  font-weight: 500;
+}
+.monthPicker .monthBar, .monthPicker .monthActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 4px;
+}
+.monthPicker .monthBar button { width: 44px; height: 44px }
+.monthPicker .monthBar button:disabled { opacity: .28; cursor: default }
+.monthPicker .monthBar button::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: rotate(45deg);
+}
+.monthPicker .monthBar button:last-child::before { transform: rotate(225deg) }
+.monthPicker select {
+  margin: 0;
+  width: auto;
+  border: 0;
+  font-weight: 650;
+  background: transparent;
+  color: inherit;
+}
+.monthPicker select:hover, .monthPicker button:enabled:hover { background: var(--paper) }
+.monthPicker option { background: var(--card, white) }
+.monthPicker .monthWeek, .monthPicker .monthGrid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  font-size: 14px;
+}
+.monthPicker .monthWeek { color: var(--soft); line-height: 36px }
+.monthPicker .monthGrid { grid-template-rows: repeat(6, 1fr) }
+.monthPicker .monthGrid button {
+  position: relative;
+  width: calc(100% - 2px);
+  margin: 1px;
+  padding: 0;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.monthPicker .monthGrid button::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: conic-gradient(var(--orange) var(--progress, 0turn), transparent 0);
+  mask: radial-gradient(closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+}
+.monthPicker [aria-current=date] { color: var(--deep, var(--orange)); font-weight: 750 }
+.monthPicker [aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--orange) }
+.monthPicker .monthActions { justify-content: flex-end; padding-top: 12px }
+.monthPicker .monthActions button { min-height: 44px; font-size: 15px; font-weight: 700 }
+.monthPicker .monthActions button:last-child { color: var(--deep, var(--orange)) }

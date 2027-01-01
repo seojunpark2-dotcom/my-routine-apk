@@ -107,6 +107,15 @@ Remove-Item Env:ROUTINE_FUTURE_UNTIL
 
 ## 배포 이력
 
+### 1.9.0
+
+2027-01-01에 게시한 MINOR 업데이트입니다. 할 일 점 세 개로 순서를 바꾸고, 미완료 루틴을 이월하는 기능을 추가했습니다. 완료 당일에는 체크를 유지하고 다음 날부터 할 일은 삭제하며 루틴은 다음 주기에 다시 표시합니다.
+
+- `com.example.myroutine` · versionCode 14 · 1.8.2와 같은 서명입니다. [소스 커밋](https://github.com/seojunpark2-dotcom/my-routine-apk/commit/304a35e69c6bca31577e830b59f5db18ee9f9648)에서 빌드했습니다.
+- JVM 167건과 Python 35건이 통과했습니다. Android Lint 오류 0건, 경고 36건입니다. Android 17 실물폰에 별도 테스트 앱으로 드래그·완료·해제·날짜 전환·재실행을 확인하고 기존 앱의 업데이트 설치 및 실행도 확인했습니다. 실제 두 기기 간 동기화는 검증하지 않았습니다.
+- [최신 릴리스의 APK와 체크섬](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/tag/v1.9.0-debug), [한글 파일명 ZIP](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.9.0-debug/my-routine-1.9.0.zip)을 다시 내려받아 원본과 대조했습니다. README 상단 링크로 받은 APK도 일치했습니다.
+- `my-routine-1.9.0.apk` SHA256은 `1d178fdbbd1039c0e1cff58b94855431f7122c9ebac7d63d50bc271013fc53d5`입니다.
+
 ### 1.8.2
 
 2026-12-31에 게시한 PATCH 업데이트입니다. 루틴과 할 일 위젯에서 체크박스를 누르면 그 자리에서 종이 조각 26개가 약 0.66초 동안 퍼졌다가 사라집니다. 루틴은 지정한 색, 할 일은 주황색을 사용합니다. 체크를 해제할 때는 효과가 나타나지 않습니다. 위젯 가장자리에서는 일부 조각이 잘릴 수 있고, 조각이 회전하고 뒤집히는 속도는 앱과 조금 다릅니다.

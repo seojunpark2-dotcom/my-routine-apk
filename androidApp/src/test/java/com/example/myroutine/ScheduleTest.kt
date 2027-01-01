@@ -91,6 +91,31 @@ class ScheduleTest {
         assertEquals("매일", weekly.copy(repeat = "daily").scheduleLabel())
     }
 
+    @Test fun carryDefaultsOffAndOnlyEnabledRowsNeedTheNewFormat() {
+        val legacy = encodeData(data(monthly))
+        assertFalse(JSONObject(legacy).getJSONArray("items").getJSONObject(0).has("keepFrom"))
+        assertEquals("", decodeData(legacy).routines.single().keepFrom)
+        val enabled = monthly.copy(keepFrom = "2027-01-01")
+        val mixed = RoutineData(listOf(enabled, yearly.copy(id = "y")), emptyList(), emptySet())
+        val encoded = encodeData(mixed)
+        assertEquals(4, JSONObject(encoded).getInt("schema"))
+        assertEquals(mixed, decodeData(encoded))
+        val prefs = memoryPreferences()
+        prefs.edit().putRoutineData(mixed).apply()
+        assertEquals(mixed, prefs.readRoutineData())
+        prefs.edit().putRoutineData(data(enabled.copy(keepFrom = ""))).apply()
+        assertEquals(data(monthly), prefs.readRoutineData())
+    }
+
+    @Test fun malformedCarryStartIsRejected() {
+        val root = JSONObject(encodeData(data(monthly.copy(keepFrom = "2027-01-01"))))
+        val item = root.getJSONArray("items").getJSONObject(0)
+        item.put("keepFrom", "2027-02-29")
+        assertThrows(java.time.format.DateTimeParseException::class.java) { decodeData(root.toString()) }
+        item.put("keepFrom", true)
+        assertThrows(IllegalArgumentException::class.java) { decodeData(root.toString()) }
+    }
+
     @Test fun customScheduleSurvivesStorageImportAndDriveMergeWithIndependentNotes() {
         val old = monthly.copy(mode = "any")
         val custom = old.withSchedule(Schedule(weeks = setOf(1, 5), weekdays = 4))
@@ -132,6 +157,6 @@ class ScheduleTest {
                 .put("dates", JSONObject("""{"v":$bad}""").get("v"))
             assertThrows(IllegalArgumentException::class.java) { decodeData(root.toString()) }
         }
-        assertThrows(IllegalArgumentException::class.java) { decodeData(JSONObject(encoded).put("schema", 4).toString()) }
+        assertThrows(IllegalArgumentException::class.java) { decodeData(JSONObject(encoded).put("schema", 5).toString()) }
     }
 }

@@ -18,6 +18,8 @@ internal data class Routine(val id: String, val title: String, val dayMask: Int,
     val additional: List<RepeatRule> = emptyList(),
     // Period anchor to actual completion day. An absent entry uses the anchor.
     val completedOn: Map<String, String> = emptyMap(),
+    // Earliest scheduled date eligible to carry forward. Empty disables carry.
+    val keepFrom: String = "",
 ) {
     fun occursOn(date: LocalDate): Boolean {
         val first = LocalDate.parse(start)
@@ -107,13 +109,15 @@ private fun Routine.json() = rule().json().put("id",id).put("title",title)
     .put("memo",memo).put("quickNote",quickNote).put("notes",JSONObject(notes)).put("counts",JSONObject(counts))
     .apply { if (additional.isNotEmpty()) put("additional", JSONArray(additional.map { it.json() })) }
     .apply { if (completedOn.isNotEmpty()) put("completedOn", JSONObject(completedOn)) }
+    .apply { if (keepFrom.isNotEmpty()) put("keepFrom", keepFrom) }
 
 private fun Todo.json() = JSONObject().put("id",id).put("title",title).put("date",date)
     .put("memo",memo).put("time",time).put("group",group).put("dateAssigned",dateAssigned).put("remind",remind)
 
-// Older clients must not rewrite Drive records after silently discarding a custom schedule.
+// Older clients must not rewrite Drive records after silently discarding newer fields.
 internal fun encodeData(data: RoutineData): String = JSONObject()
     .put("schema", when {
+        data.routines.any { it.keepFrom.isNotEmpty() } -> 4
         data.routines.any { it.completedOn.isNotEmpty() } -> 3
         data.routines.any { it.schedule != null || it.interval != Interval() || it.additional.isNotEmpty() } -> 2
         else -> 1
@@ -204,7 +208,9 @@ private fun JSONObject.toRoutine(): Routine {
     val r = Routine(id(), title(), rule.dayMask, rule.repeat, field("start", "1970-01-01"),
         rule.mode, rule.choice, field("color", 0), field("tag", ""), field("status", "active"),
         field("end", ""), field("memo", ""), rule.time, rule.goal, rule.remind, field("quickNote", false),
-        byDate("notes"), byDate("counts"), rule.schedule, rule.interval, extra, byDate("completedOn"))
+        byDate("notes"), byDate("counts"), rule.schedule, rule.interval, extra, byDate("completedOn"),
+        field("keepFrom", ""))
+    if (r.keepFrom.isNotEmpty()) validDate(r.keepFrom)
     r.completedOn.values.forEach { validDate(it) }
     val start = validDate(r.start)
     if (r.end.isNotEmpty()) require(validDate(r.end) >= start)
@@ -218,7 +224,7 @@ private fun JSONObject.toTodo() = Todo(id(), title(), field<String>("date").also
 internal fun decodeData(text: String): RoutineData {
     val input = JSONTokener(text)
     val root = JSONObject(input)
-    require(input.nextClean() == '\u0000' && root.field<Int>("schema") in 1..3)
+    require(input.nextClean() == '\u0000' && root.field<Int>("schema") in 1..4)
     val routines = root.getJSONArray("items").let { rows -> List(rows.length()) { rows.getJSONObject(it).toRoutine() } }
     val todos = root.getJSONArray("todos").let { rows -> List(rows.length()) { rows.getJSONObject(it).toTodo() } }
     val ids = routines.mapTo(hashSetOf()) { it.id }

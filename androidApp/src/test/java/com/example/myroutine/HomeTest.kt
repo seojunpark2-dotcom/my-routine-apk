@@ -53,7 +53,7 @@ class HomeTest {
 
     @Test fun sundayCarriesUntilDoneAndReturnsOnSundayEvenIfFinishedOnSaturday() {
         val sunday = LocalDate.parse("2027-01-03")
-        val routine = Routine("r", "교체", 64, "weekly", "2027-01-01")
+        val routine = Routine("r", "교체", 64, "weekly", "2027-01-01", keepFrom = "2027-01-01")
         val data = RoutineData(listOf(routine), emptyList(), emptySet())
         assertTrue(data.widgetRows(false, sunday.minusDays(1), true).isEmpty())
         for (offset in listOf(0L, 1L, 6L)) {
@@ -91,8 +91,9 @@ class HomeTest {
     @Test fun previewsDoNotInventOverdueRowsButHistoryShowsTheLateCheck() {
         val sunday = LocalDate.parse("2027-01-03")
         val monday = sunday.plusDays(1)
-        val r = Routine("r", "교체", 64, "weekly", "2027-01-01")
+        val r = Routine("r", "교체", 64, "weekly", "2027-01-01", keepFrom = "2027-01-01")
         assertNull(r.listDue(monday, sunday, emptySet()))
+        assertEquals(sunday, r.listDue(monday, monday, emptySet()))
         val saved = RoutineData(listOf(r), emptyList(), emptySet())
             .setRoutineChecked("r:2027-01-03", monday, true)
         val row = saved.routines.single()
@@ -101,10 +102,12 @@ class HomeTest {
         assertEquals(1f, saved.fraction(monday, monday.plusDays(1), false))
     }
 
-    @Test fun expiredWindowHasNoCountdownInTheFollowingMonth() {
+    @Test fun expiredFlexibleWindowIgnoresEvenAPreviouslyEnabledSwitch() {
         val march = LocalDate.parse("2027-03-01")
-        val r = Routine("r", "운동", 127, "yearly", "2027-01-01").withSchedule(Schedule(months = setOf(2)))
-        assertEquals(LocalDate.parse("2027-02-28"), r.listDue(march, march, emptySet()))
+        val r = Routine("r", "운동", 127, "yearly", "2027-01-01", keepFrom = "2027-01-01")
+            .withSchedule(Schedule(months = setOf(2)))
+        assertFalse(r.allowsCarry)
+        assertNull(r.listDue(march, march, emptySet()))
         assertEquals("", r.homeDeadline(march))
     }
 
@@ -112,7 +115,7 @@ class HomeTest {
         val sunday = LocalDate.parse("2027-01-03")
         val tuesday = sunday.plusDays(2)
         val routine = Routine("r", "운동", 4, "weekly", "2027-01-01",
-            additional = listOf(RepeatRule("weekly", dayMask = 64, goal = 3)))
+            additional = listOf(RepeatRule("weekly", dayMask = 64, goal = 3)), keepFrom = "2027-01-01")
         val checked = RoutineData(listOf(routine), emptyList(), emptySet())
             .setWidgetChecked(false, tuesday, "r:2027-01-03", true)
         val row = checked.routines.single()

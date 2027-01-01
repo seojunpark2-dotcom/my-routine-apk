@@ -1,4 +1,4 @@
-[나의 루틴 1.9.0 APK 다운로드](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.9.0-debug/my-routine-1.9.0.apk)
+[나의 루틴 1.10.0 APK 다운로드](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.10.0-debug/my-routine-1.10.0.apk)
 
 # 나의 루틴
 
@@ -29,9 +29,10 @@ Android에서 위 링크로 받은 APK를 열어 설치합니다. 기존 버전�
 ## 다음 날의 목록
 
 - 완료한 항목은 당일에 체크된 채로 남아 있어 완료를 취소할 수 있습니다. 하루가 바뀌면 앱이 지난 완료 할 일과 해당 체크 기록을 삭제합니다. 미완료 할 일은 계속 이월합니다.
-- 루틴은 예정일에 하지 못해도 오늘 목록에 한 번만 나타납니다. 매주 일요일 루틴을 화요일에 완료하면 수요일부터 숨기고 다음 일요일에 다시 보여 줍니다. 매일 루틴은 매일 다시 나타납니다.
-- 주중·월중·연중 아무때나는 목표를 채운 다음 날부터 숨기고 각각 월요일, 매월 1일, 매년 1월 1일에 다시 표시합니다. 맞춤 간격을 지정했다면 해당 간격을 따릅니다.
-- 하루는 내정보에서 설정한 하루 종료 시각에 바뀝니다. 과거 버전이 주기 시작일만 기록한 경우 실제 완료일을 복원할 수 없어 기존 기록일을 사용합니다. 기기 간에 실제 완료일을 동기화하려면 모든 기기를 1.9.0 이상으로 업데이트하세요.
+- 루틴 추가·수정 화면의 **완료할 때까지 유지**는 기존 루틴과 새 루틴 모두 기본으로 꺼져 있습니다. 토요일로 지정한 루틴은 체크 여부와 관계없이 토요일에만 보입니다. 매일 루틴은 매일 보이고 주말 루틴은 토요일과 일요일에 각각 나타납니다.
+- 이 스위치를 켜면 켠 날부터 예정일에 놓친 루틴이 오늘 목록과 위젯에 한 번씩만 표시됩니다. 토요일에 놓친 루틴을 수요일에 완료하면 수요일에는 체크된 채로 보이고 목요일부터 숨겨졌다가 다음 토요일에 다시 나타납니다. 스위치를 켜기 전 일정은 이월하지 않습니다.
+- 주중·월중·연중 아무때나가 포함된 루틴에는 유지 스위치가 없습니다. 기간 안에 목표를 채울 때까지 매일 표시하고 완료한 다음 날부터 숨깁니다. 각각 월요일, 매월 1일, 매년 1월 1일에 체크가 풀려 다시 보입니다. 맞춤 간격을 지정했다면 해당 간격을 따릅니다.
+- 하루는 내정보에서 설정한 하루 종료 시각에 바뀝니다. 과거 버전이 주기 시작일만 기록한 경우 실제 완료일을 복원할 수 없어 기존 기록일을 사용합니다. 루틴별 유지 설정을 동기화하려면 모든 기기를 1.10.0 이상으로 업데이트하세요.
 
 ## 할 일 입력과 루틴 추가
 
@@ -113,7 +114,7 @@ Remove-Item Env:ROUTINE_FUTURE_UNTIL
 
 - `com.example.myroutine` · versionCode 14 · 1.8.2와 같은 서명입니다. [소스 커밋](https://github.com/seojunpark2-dotcom/my-routine-apk/commit/304a35e69c6bca31577e830b59f5db18ee9f9648)에서 빌드했습니다.
 - JVM 167건과 Python 35건이 통과했습니다. Android Lint 오류 0건, 경고 36건입니다. Android 17 실물폰에 별도 테스트 앱으로 드래그·완료·해제·날짜 전환·재실행을 확인하고 기존 앱의 업데이트 설치 및 실행도 확인했습니다. 실제 두 기기 간 동기화는 검증하지 않았습니다.
-- [최신 릴리스의 APK와 체크섬](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/tag/v1.9.0-debug), [한글 파일명 ZIP](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.9.0-debug/my-routine-1.9.0.zip)을 다시 내려받아 원본과 대조했습니다. README 상단 링크로 받은 APK도 일치했습니다.
+- [1.9.0 APK와 체크섬](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/tag/v1.9.0-debug), [한글 파일명 ZIP](https://github.com/seojunpark2-dotcom/my-routine-apk/releases/download/v1.9.0-debug/my-routine-1.9.0.zip)을 다시 내려받아 원본과 대조했습니다. README 상단 링크로 받은 APK도 일치했습니다.
 - `my-routine-1.9.0.apk` SHA256은 `1d178fdbbd1039c0e1cff58b94855431f7122c9ebac7d63d50bc271013fc53d5`입니다.
 
 ### 1.8.2

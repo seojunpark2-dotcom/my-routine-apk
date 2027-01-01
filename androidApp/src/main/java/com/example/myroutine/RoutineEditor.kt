@@ -58,6 +58,9 @@ internal fun Routine.selectPeriod(period: String): Routine {
         choice = 0, schedule = null, interval = Interval())
 }
 
+internal fun Routine.withCarry(enabled: Boolean, today: LocalDate) =
+    copy(keepFrom = if (enabled && allowsCarry) keepFrom.ifEmpty { today.toString() } else "")
+
 internal fun Routine.hasValidSchedule(): Boolean =
     (end.isEmpty() || end >= start) && validRecurrence() &&
         (listOf(rule()) + additional).all { it.reachesDate(LocalDate.parse(start)) }
@@ -481,6 +484,7 @@ private fun EditorClock(draft: Routine, update: (Routine) -> Unit) {
 internal fun RoutineEditor(
     item: Routine,
     creating: Boolean,
+    today: LocalDate,
     tags: List<String>,
     checks: Set<String>,
     onSave: (Routine) -> Unit,
@@ -488,6 +492,7 @@ internal fun RoutineEditor(
     cancelWidget: (() -> Unit)?,
 ) {
     var draft by remember(item.id) { mutableStateOf(item) }
+    var keep by remember(item.id) { mutableStateOf(item.keepFrom.isNotEmpty()) }
     val ruleInputs = remember(item.id) { RuleInputs() }
     var goal by rememberSaveable(item.id) { mutableStateOf(item.goal.toString()) }
     var useGoal by rememberSaveable(item.id) { mutableStateOf(item.goal > 1) }
@@ -497,7 +502,8 @@ internal fun RoutineEditor(
     var saving by remember { mutableStateOf(false) }
     val visible = remember { MutableTransitionState(false).apply { targetState = true } }
     val target = if (useGoal) goal.toIntOrNull() ?: 0 else 1
-    val edited = draft.copy(goal = target)
+    val scheduled = draft.copy(goal = target)
+    val edited = scheduled.withCarry(keep, today)
     val conflict = !creating && edited.shiftsRecordedPeriod(item, checks)
     val valid = draft.title.isNotBlank() && target in 1..9999 && edited.hasValidSchedule() && !conflict
     val close = {
@@ -573,7 +579,7 @@ internal fun RoutineEditor(
                         }
                     }
                     HorizontalDivider(thickness = 4.dp, color = line)
-                    RepeatControl(edited, ruleInputs) {
+                    RepeatControl(scheduled, ruleInputs) {
                         if (it.goal != target) {
                             goal = it.goal.toString()
                             useGoal = it.goal > 1
@@ -582,6 +588,12 @@ internal fun RoutineEditor(
                     }
                     HorizontalDivider(thickness = 4.dp, color = line)
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        if (draft.allowsCarry) {
+                            EditorSwitch("완료할 때까지 유지", keep) { keep = it }
+                            Text("예정일에 놓친 루틴을 다음 날에도 보여 줍니다.", color = muted, fontSize = 13.sp,
+                                modifier = Modifier.padding(bottom = 12.dp))
+                            HorizontalDivider(color = line)
+                        }
                         EditorSwitch("빠른 기록", draft.quickNote) { draft = draft.copy(quickNote = it) }
                     }
                     HorizontalDivider(thickness = 4.dp, color = line)

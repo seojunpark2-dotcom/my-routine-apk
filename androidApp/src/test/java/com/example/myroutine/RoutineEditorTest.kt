@@ -1,5 +1,6 @@
 package com.example.myroutine
 
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -7,6 +8,19 @@ import org.junit.Test
 
 class RoutineEditorTest {
     private val initial = Routine("1", "일정", 127, start = "2026-12-31")
+
+    @Test fun editingUsesTheAppDayAndClearsCarryForAnytimeRules() {
+        val today = LocalDate.parse("2027-01-08")
+        val old = initial.copy(repeat = "weekly", dayMask = 32)
+        val enabled = old.withCarry(true, today)
+        val reopened = decodeData(encodeData(RoutineData(listOf(enabled), emptyList(), emptySet()))).routines.single()
+        assertEquals(today.toString(), reopened.keepFrom)
+        assertEquals(reopened, reopened.withCarry(true, today.plusDays(5)))
+        assertEquals(old, reopened.withCarry(false, today))
+        assertEquals("", reopened.selectPeriod("monthly").withCarry(true, today).keepFrom)
+        val mixed = reopened.copy(additional = listOf(RepeatRule("yearly", mode = "any")))
+        assertEquals("", mixed.withCarry(true, today).keepFrom)
+    }
 
     @Test fun switchingPeriodsPreservesFieldsAndResetsOnlyThePeriodChoice() {
         val source = initial.copy(repeat = "monthly", mode = "date", choice = 31, memo = "메모", tag = "태그")

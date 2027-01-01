@@ -284,7 +284,7 @@ class MainActivity : ComponentActivity() {
         }
         TodoDetails(detailId, today, cancelWidget) { detailId=null }
         editor?.let { item ->
-            RoutineEditor(item, creating, tags, snapshot.checks, { draft ->
+            RoutineEditor(item, creating, today, tags, snapshot.checks, { draft ->
                 val latest = routines.firstOrNull { it.id == item.id }
                 val resolved = resolveEdit(if (creating) null else item, draft, latest)
                 if (resolved == null || latest != null && resolved.shiftsRecordedPeriod(latest, completed.toSet())) stale = true else change(resolved)

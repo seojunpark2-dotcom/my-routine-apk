@@ -9,6 +9,21 @@ class WidgetRowsTest {
     private val routine = Routine("r", "산책", 127, start = "2026-01-01", color = 3, time = "08:30")
     private val task = Todo("t", "전화", "2026-12-31", memo = "오후", time = "14:00", dateAssigned = true)
 
+    @Test fun oldWeekendIsHiddenInListProgressAndWidgetEvenForAStaleTap() {
+        val old = routine.copy(id = "old", repeat = "weekly", dayMask = 96)
+        val data = RoutineData(listOf(old, routine), emptyList(), setOf("r:2027-01-01"))
+        assertEquals(1f, data.fraction(today, today, true))
+        assertEquals(listOf("r:2027-01-01"), data.widgetRows(false, today, true).map { it.key })
+        val prefs = memoryPreferences()
+        prefs.edit().putRoutineData(data).apply()
+        val stale = WidgetCheck("e", today.toString(), false, "old:2026-12-27", true)
+        assertNull(stale.applyTo(prefs, "e", today))
+        assertEquals(data, prefs.readRoutineData())
+        assertEquals("old:2027-01-02", data.widgetRows(false, today.plusDays(1), true).first().key)
+        assertEquals("old:2027-01-03", data.widgetRows(false, today.plusDays(2), true).first().key)
+        assertEquals(1, data.widgetRows(false, today.plusDays(3), true).size)
+    }
+
     @Test fun tasksKeepHomeOrderAndOnlyRollOverUnfinishedItems() {
         val data = RoutineData(listOf(routine), listOf(
             task.copy(id = "done", date = "2027-01-01"),
@@ -100,7 +115,7 @@ class WidgetRowsTest {
             routine.copy(id = "a", repeat = "weekly", dayMask = 16),
             routine.copy(id = "b"),
             routine.copy(id = "c"),
-            routine.copy(id = "off", repeat = "weekly", dayMask = 1),
+            routine.copy(id = "off", repeat = "weekly", dayMask = 1, keepFrom = "2026-12-28"),
             routine.copy(id = "paused", status = "paused"),
             routine.copy(id = "future", start = "2027-01-02"),
             routine.copy(id = "expired", end = "2026-12-31")

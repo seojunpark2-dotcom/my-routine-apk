@@ -62,6 +62,17 @@ class SyncMergeTest {
             mergeRows(listOf(a), listOf(b), listOf(edited), ConflictResolution.REMOTE) { it.id })
     }
 
+    @Test fun togglingCarryMergesWithCompletionOnTheOtherDevice() {
+        val row = Routine("r", "운동", 32, "weekly", "2026-01-01")
+        val off = RoutineData(listOf(row), emptyList(), emptySet())
+        val on = off.copy(routines = listOf(row.copy(keepFrom = "2027-01-01")))
+        val checks = setOf("r:2027-01-02")
+        assertEquals(on.copy(checks = checks),
+            mergeData(off, on, off.copy(checks = checks), ConflictResolution.ASK))
+        assertEquals(off.copy(checks = checks),
+            mergeData(on, on.copy(checks = checks), off, ConflictResolution.ASK))
+    }
+
     @Test fun checkingAndUncheckingOnDifferentDevicesAreBothKept() {
         val water = "1:2026-12-31"
         val todo = "todo:2"

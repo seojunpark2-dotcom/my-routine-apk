@@ -88,15 +88,22 @@ internal fun Routine.lastDue(date: LocalDate): LocalDate? {
     return latest
 }
 
-// Carry one open occurrence into today. Calendar previews must not create future overdue rows.
+// A routine has one switch. Flexible windows already have their own completion periods.
+internal val Routine.allowsCarry: Boolean
+    get() = mode != "any" && additional.none { it.mode == "any" }
+
+// Only carry occurrences scheduled since opt-in. Always preserve the actual completion day.
 internal fun Routine.listDue(date: LocalDate, today: LocalDate, checks: Set<String>): LocalDate? {
-    if (date != today && !occursOn(date) && date.toString() !in completedOn.values) return null
+    val carry = date == today && keepFrom.isNotEmpty() && allowsCarry
+    if (!carry && !occursOn(date) && date.toString() !in completedOn.values) return null
     val due = lastDue(date) ?: return null
     val key = completionKey(due)
     if (key in checks) {
         val period = key.substringAfter(':')
         val actual = completedOn[period] ?: maxOf(period, start)
         if (date.toString() != actual) return null
+    } else if (due < date && (!carry || due < LocalDate.parse(keepFrom))) {
+        return null
     }
     return due
 }

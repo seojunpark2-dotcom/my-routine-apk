@@ -2,12 +2,94 @@ package com.example.myroutine
 
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LastDueTest {
     private val monday = LocalDate.parse("2027-01-04")
     private val daily = Routine("r", "운동", 127, start = monday.toString())
+
+    @Test fun fridayDoesNotInheritThePreviousWeekendButMissedDaysStillCarryAfterEnabling() {
+        val friday = LocalDate.parse("2027-01-01")
+        val saturday = friday.plusDays(1)
+        val sunday = saturday.plusDays(1)
+        val saturdayOnly = daily.copy(start = "2026-03-01", repeat = "weekly", dayMask = 32, keepFrom = friday.toString())
+        val weekend = saturdayOnly.copy(dayMask = 96)
+        for (row in listOf(saturdayOnly, weekend)) {
+            assertNull(row.listDue(friday, friday, emptySet()))
+            assertEquals(saturday, row.listDue(saturday, saturday, emptySet()))
+        }
+        assertEquals(saturday, saturdayOnly.listDue(monday, monday, emptySet()))
+        assertEquals(saturday, saturdayOnly.listDue(friday.plusWeeks(1), friday.plusWeeks(1), emptySet()))
+        val checked = setOf("r:2027-01-02")
+        assertNull(saturdayOnly.listDue(sunday, sunday, checked))
+        assertEquals(sunday, weekend.listDue(sunday, sunday, checked))
+        assertEquals(sunday, weekend.listDue(monday, monday, checked))
+        assertEquals(saturday.plusWeeks(1), saturdayOnly.listDue(saturday.plusWeeks(1), saturday.plusWeeks(1), checked))
+    }
+
+    @Test fun turningOffPreservesAnEarlierScheduleAndAnActualCheckToday() {
+        val friday = LocalDate.parse("2027-01-01")
+        val previous = LocalDate.parse("2026-12-26")
+        val row = daily.copy(start = "2026-03-01", repeat = "weekly", dayMask = 32)
+        assertEquals(previous, row.listDue(previous, friday, emptySet()))
+        val completed = row.copy(completedOn = mapOf("2026-12-26" to "2027-01-01"))
+        assertEquals(previous, completed.listDue(friday, friday, setOf("r:2026-12-26")))
+        val weekly = row.copy(mode = "any")
+        assertEquals(friday, weekly.listDue(friday, friday, emptySet()))
+        assertNull(weekly.listDue(friday, friday, setOf("r:2026-12-28")))
+    }
+
+    @Test fun saturdayOnlyIsOffByDefaultRegardlessOfCompletion() {
+        val saturday = monday.minusDays(2)
+        val routine = daily.copy(start = "2026-03-01", repeat = "weekly", dayMask = 32)
+        assertEquals("", routine.keepFrom)
+        for (checks in listOf(emptySet(), setOf("r:2027-01-02"))) {
+            assertEquals(saturday, routine.listDue(saturday, saturday, checks))
+            for (n in 1L..6) {
+                val day = saturday.plusDays(n)
+                assertNull(routine.listDue(day, day, checks))
+            }
+            val next = saturday.plusWeeks(1)
+            assertEquals(next, routine.listDue(next, next, checks))
+        }
+    }
+
+    @Test fun saturdayCarriedToWednesdayHidesAfterCompletionUntilNextSaturday() {
+        val saturday = monday.minusDays(2)
+        val wednesday = monday.plusDays(2)
+        val row = daily.copy(start = "2026-03-01", repeat = "weekly", dayMask = 32, keepFrom = saturday.toString())
+        val data = RoutineData(listOf(row), emptyList(), emptySet())
+        assertEquals(saturday, row.listDue(wednesday, wednesday, data.checks))
+        val saved = data.setWidgetChecked(false, wednesday, "r:2027-01-02", true)
+        assertTrue(saved.widgetRows(false, wednesday, true).single().checked)
+        for (n in 1L..2) assertTrue(saved.widgetRows(false, wednesday.plusDays(n), true).isEmpty())
+        assertFalse(saved.widgetRows(false, saturday.plusWeeks(1), true).single().checked)
+        assertNull(row.copy(keepFrom = "").listDue(wednesday, wednesday, data.checks))
+    }
+
+    @Test fun flexiblePeriodsIgnoreCarryAndResetOnlyAtTheNextBoundary() {
+        val wednesday = monday.plusDays(2)
+        val boundaries = mapOf("weekly" to monday.plusWeeks(1), "monthly" to LocalDate.parse("2027-02-01"),
+            "yearly" to LocalDate.parse("2028-01-01"))
+        for ((repeat, next) in boundaries) for (keep in listOf("", "2026-01-01")) {
+            val r = daily.copy(keepFrom = keep).selectPeriod(repeat)
+            assertFalse(r.allowsCarry)
+            assertEquals(monday, r.listDue(monday, monday, emptySet()))
+            val last = next.minusDays(1)
+            assertEquals(last, r.listDue(last, last, emptySet()))
+            val saved = RoutineData(listOf(r), emptyList(), emptySet())
+                .setWidgetChecked(false, wednesday, r.completionKey(wednesday), true)
+            assertTrue(saved.widgetRows(false, wednesday, true).single().checked)
+            assertTrue(saved.widgetRows(false, wednesday.plusDays(1), true).isEmpty())
+            assertTrue(saved.widgetRows(false, last, true).isEmpty())
+            assertFalse(saved.widgetRows(false, next, true).single().checked)
+        }
+        assertTrue(daily.copy(repeat = "weekly", dayMask = 32).allowsCarry)
+        assertFalse(daily.copy(additional = listOf(RepeatRule("weekly", mode = "any"))).allowsCarry)
+    }
 
     @Test fun honorsActiveDatesAndRestCycles() {
         val today = monday.plusDays(4)

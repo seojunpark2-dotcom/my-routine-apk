@@ -38,23 +38,20 @@ class OrderMotionTest {
     }
 
     @Test fun routineOverflowCanStartADragInEitherColumn() {
-        assertEquals(0, orderSource(slots, Offset(80f, 20f), tasks = false, moreWidth = 40f))
-        assertEquals(1, orderSource(slots, Offset(190f, 20f), tasks = false, moreWidth = 40f))
-        assertEquals(-1, orderSource(slots, Offset(105f, 20f), tasks = false, moreWidth = 40f))
+        assertEquals(0, orderSource(slots, Offset(80f, 20f)))
+        assertEquals(1, orderSource(slots, Offset(190f, 20f)))
+        assertEquals(-1, orderSource(slots, Offset(105f, 20f)))
     }
 
-    @Test fun taskOverflowRemainsReservedForDetailsAndTitlesStillDrag() {
-        assertEquals(-1, orderSource(slots, Offset(80f, 20f), tasks = true, moreWidth = 40f))
-        for (tasks in listOf(true, false)) {
-            assertEquals(0, orderSource(slots, Offset(30f, 20f), tasks, 40f))
-        }
+    @Test fun taskOverflowAndTitlesBothStartADrag() {
+        val rows = listOf(Rect(0f, 0f, 320f, 48f), Rect(0f, 48f, 320f, 96f))
+        assertEquals(0, orderSource(rows, Offset(296f, 24f)))
+        assertEquals(1, orderSource(rows, Offset(30f, 72f)))
     }
 
     @Test fun aHoldThatBeganBetweenSlotsCannotPickTheNextOccupant() {
-        for (tasks in listOf(false, true)) {
-            assertEquals(-1, orderSource(slots, Offset(30f, 20f), tasks, 40f, slidingAtDown = true))
-            assertEquals(0, orderSource(slots, Offset(30f, 20f), tasks, 40f, slidingAtDown = false))
-        }
+        assertEquals(-1, orderSource(slots, Offset(30f, 20f), slidingAtDown = true))
+        assertEquals(0, orderSource(slots, Offset(30f, 20f), slidingAtDown = false))
     }
 
     @Test fun gridHasNoBlankTargetAndRespectsCompletionBoundary() {

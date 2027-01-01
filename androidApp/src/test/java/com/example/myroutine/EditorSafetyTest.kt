@@ -43,15 +43,36 @@ class EditorSafetyTest {
         for (instant in listOf(now, now.plusMinutes(1))) {
             val today = instant.routineDate(options)
             val home = data.tasksFor(today, today).single().completedOn(today)
-            val (date, tasks) = data.incompleteGroups(today).entries.single()
+            val (date, tasks) = data.todoGroups(today).entries.single()
             val list = tasks.single().completedOn(date)
             assertEquals(home, list)
             val storage = memoryPreferences()
             storage.edit().putRoutineData(data.copy(todos = listOf(list), checks = setOf(list.key))).apply()
             val restored = storage.readRoutineData()
             assertEquals(today.toString(), restored.tasksFor(today, today).single().date)
-            assertTrue(restored.incompleteGroups(today).isEmpty())
+            assertEquals(listOf(list), restored.todoGroups(today)[today])
+            assertTrue(restored.todoGroups(today.plusDays(1)).isEmpty())
             assertEquals(1f, restored.fraction(today, today, true))
         }
+    }
+
+    @Test fun taskListKeepsTodaysChecksLastAndCarriesOnlyOpenTasksForward() {
+        val today = LocalDate.parse("2027-01-01")
+        val tomorrow = today.plusDays(1)
+        val late = Todo("a", "읽기", "2026-12-31")
+        val done = Todo("b", "읽기", "2027-01-01")
+        val future = Todo("c", "예약", "2027-01-02")
+        val pending = done.copy(id = "d")
+        val secondDone = done.copy(id = "e")
+        val pastDone = late.copy(id = "f")
+        val futureDone = future.copy(id = "g")
+        val data = RoutineData(emptyList(), listOf(future, done, late, secondDone, pending, pastDone, futureDone),
+            setOf(done.key, secondDone.key, pastDone.key, futureDone.key))
+        val groups = data.todoGroups(today)
+        assertEquals(listOf(today, tomorrow), groups.keys.toList())
+        assertEquals(listOf(late, pending, done, secondDone), groups[today])
+        assertEquals(listOf(future), groups[tomorrow])
+        assertEquals(listOf(future, late, pending, futureDone), data.todoGroups(tomorrow)[tomorrow])
+        assertEquals(listOf(done, late, pending, secondDone), data.copy(checks = data.checks - done.key).todoGroups(today)[today])
     }
 }

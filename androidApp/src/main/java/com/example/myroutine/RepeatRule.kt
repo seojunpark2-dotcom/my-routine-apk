@@ -41,13 +41,18 @@ private fun RepeatRule.unitStart(date: LocalDate): LocalDate = when (repeat) {
     else -> date
 }
 
-internal fun RepeatRule.matches(first: LocalDate, date: LocalDate): Boolean {
-    if (!interval.grouped && (interval.every > 1 || interval.rest > 0)) {
-        val elapsed = unit.between(unitStart(first), unitStart(date))
-        if (interval.rest > 0) {
-            if (elapsed % (interval.every + interval.rest) >= interval.every) return false
-        } else if (elapsed % interval.every != 0L) return false
-    }
+// Distance in calendar units back to the latest active part of this cycle.
+private fun RepeatRule.skippedUnits(first: LocalDate, date: LocalDate): Long {
+    if (interval.grouped || interval.every == 1 && interval.rest == 0) return 0L
+    val elapsed = unit.between(unitStart(first), unitStart(date))
+    val phase = elapsed % (interval.every + interval.rest)
+    return if (interval.rest == 0) phase else (phase - interval.every + 1).coerceAtLeast(0L)
+}
+
+internal fun RepeatRule.matches(first: LocalDate, date: LocalDate): Boolean =
+    skippedUnits(first, date) == 0L && matchesDay(first, date)
+
+private fun RepeatRule.matchesDay(first: LocalDate, date: LocalDate): Boolean {
     if (schedule != null) return schedule.occursOn(date)
     if (mode == "any") return true
     return when (repeat) {
@@ -57,6 +62,43 @@ internal fun RepeatRule.matches(first: LocalDate, date: LocalDate): Boolean {
         "yearly" -> date.monthValue == (if (choice == 0) first.monthValue else choice)
         else -> true
     }
+}
+
+internal fun Routine.lastDue(date: LocalDate): LocalDate? {
+    val first = LocalDate.parse(start)
+    if (status != "active" || date < first || (end.isNotEmpty() && date > LocalDate.parse(end))) return null
+    var latest: LocalDate? = null
+    for (rule in listOf(rule()) + additional) {
+        var day = date
+        while (day >= first && (latest == null || day > latest)) {
+            val skip = rule.skippedUnits(first, day)
+            if (skip > 0) {
+                day = rule.unitStart(day).minus(skip - 1, rule.unit).minusDays(1)
+            } else if (rule.matchesDay(first, day)) {
+                if (day == date) return date
+                latest = day
+                break
+            } else if (rule.repeat == "yearly" && (rule.schedule == null || day.monthValue !in rule.schedule.months)) {
+                day = day.withDayOfMonth(1).minusDays(1)
+            } else {
+                day = day.minusDays(1)
+            }
+        }
+    }
+    return latest
+}
+
+// Carry one open occurrence into today. Calendar previews must not create future overdue rows.
+internal fun Routine.listDue(date: LocalDate, today: LocalDate, checks: Set<String>): LocalDate? {
+    if (date != today && !occursOn(date) && date.toString() !in completedOn.values) return null
+    val due = lastDue(date) ?: return null
+    val key = completionKey(due)
+    if (key in checks) {
+        val period = key.substringAfter(':')
+        val actual = completedOn[period] ?: maxOf(period, start)
+        if (date.toString() != actual) return null
+    }
+    return due
 }
 
 private fun Routine.selectedRule(first: LocalDate, date: LocalDate): RepeatRule? {

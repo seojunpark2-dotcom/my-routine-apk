@@ -19,13 +19,14 @@ internal fun RoutineData.widgetRows(todos: Boolean, today: LocalDate, completedL
         WidgetRow(task.key, task.title, done, null, task.time, if (done) 1 else 0, 1)
     }.homeOrder(completedLast = true) { it.checked }
     val rows = routines.mapNotNull { routine ->
-        if (!routine.occursOn(today)) return@mapNotNull null
-        val key = routine.completionKey(today)
+        val due = routine.listDue(today, today, checks) ?: return@mapNotNull null
+        val key = routine.completionKey(due)
         val done = key in checks
-        val rule = routine.forDate(today)
+        val rule = routine.forDate(due)
         val count = if (done) rule.goal
             else (routine.counts[key.substringAfter(':')] ?: 0).coerceIn(0, rule.goal - 1)
-        WidgetRow(key, routine.title, done, routine.color, rule.time, count, rule.goal, routine.deadline(today))
+        WidgetRow(key, routine.title, done, routine.color, rule.time, count, rule.goal,
+            if (due == today) routine.deadline(today) else "")
     }
     return rows.homeOrder(completedLast) { it.checked }
 }
@@ -68,11 +69,9 @@ internal fun RoutineData.setWidgetChecked(todos: Boolean, today: LocalDate, key:
     } else {
         val id = key.substringBefore(':')
         val routine = routines.firstOrNull { it.id == id } ?: return this
-        if (!routine.occursOn(today) || routine.completionKey(today) != key) return this
-        val period = key.substringAfter(':')
-        if (checked && routine.forDate(today).goal > 1 && period in routine.counts) {
-            copy(routines = routines.map { if (it === routine) routine.copy(counts = routine.counts - period) else it })
-        } else this
+        val due = routine.listDue(today, today, checks) ?: return this
+        if (routine.completionKey(due) != key) return this
+        return setRoutineChecked(key, today, checked)
     }
     return updated.copy(checks = if (checked) checks + key else checks - key)
 }

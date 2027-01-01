@@ -71,14 +71,15 @@ internal fun mergeChecks(base: Set<String>, local: Set<String>, remote: Set<Stri
     (local intersect remote) + (local - base) + (remote - base)
 
 // A flexible weekly/monthly/yearly routine can store a count by day but a check by period.
-private data class Progress(val key: String, val completed: Boolean, val counts: Map<String, Int>)
+private data class Progress(val key: String, val completed: Boolean, val counts: Map<String, Int>, val completedOn: String?)
 
 private fun progress(row: Routine?, checks: List<String>?): List<Progress> {
     if (row == null) return emptyList()
     val done = checks.orEmpty().toSet()
     val groups = row.counts.entries.groupBy { row.completionKey(LocalDate.parse(it.key)) }
     return (groups.keys + done).map { key ->
-        Progress(key, key in done, groups[key].orEmpty().associate { it.key to it.value })
+        Progress(key, key in done, groups[key].orEmpty().associate { it.key to it.value },
+            row.completedOn[key.substringAfter(':')])
     }
 }
 
@@ -101,13 +102,13 @@ internal fun mergeData(
             .mapTo(hashSetOf()) { it.substringBefore(':') }
         for (item in data.routines) {
             val old = existing[item.id] ?: continue
-            if (old.notes != item.notes || old.counts != item.counts) ids.add(item.id)
+            if (old.notes != item.notes || old.counts != item.counts || old.completedOn != item.completedOn) ids.add(item.id)
         }
         return ids
     }
 
     // A note or count from yesterday need not conflict with today's edit on another phone.
-    fun metadata(rows: List<Routine>) = rows.map { it.copy(notes = emptyMap(), counts = emptyMap()) }
+    fun metadata(rows: List<Routine>) = rows.map { it.copy(notes = emptyMap(), counts = emptyMap(), completedOn = emptyMap()) }
     fun <V> mergeDays(old: Map<String, V>, a: Map<String, V>, b: Map<String, V>) =
         mergeRows(old.entries.toList(), a.entries.toList(), b.entries.toList(), resolution) { it.key }
             .associate { it.key to it.value }
@@ -123,13 +124,18 @@ internal fun mergeData(
         val periods = mergeRows(progress(old, previousChecks[item.id]), progress(a, localChecks[item.id]),
             progress(b, remoteChecks[item.id]), resolution) { it.key }
         val counts = mutableMapOf<String, Int>()
+        val completedOn = mutableMapOf<String, String>()
         periods.forEach {
             counts.putAll(it.counts)
-            if (it.completed) checks.add(it.key)
+            if (it.completed) {
+                checks.add(it.key)
+                if (it.completedOn != null) completedOn[it.key.substringAfter(':')] = it.completedOn
+            }
         }
         item.copy(
             notes = mergeDays(old?.notes.orEmpty(), a.notes, b.notes),
-            counts = counts
+            counts = counts,
+            completedOn = completedOn
         )
     }
 

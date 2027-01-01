@@ -106,9 +106,9 @@ class WidgetRowsTest {
             routine.copy(id = "expired", end = "2026-12-31")
         ), listOf(task), setOf("r:2027-01-01", "b:2027-01-01"))
         val rows = data.widgetRows(false, today, completedLast = false)
-        assertEquals(listOf("r:2027-01-01", "a:2027-01-01", "b:2027-01-01", "c:2027-01-01"), rows.map { it.key })
+        assertEquals(listOf("r:2027-01-01", "a:2027-01-01", "b:2027-01-01", "c:2027-01-01", "off:2026-12-28"), rows.map { it.key })
         assertEquals(WidgetRow("r:2027-01-01", "산책", true, 3, "08:30", 1, 1), rows.first())
-        assertEquals(listOf(rows[1], rows[3], rows[0], rows[2]), data.widgetRows(false, today, completedLast = true))
+        assertEquals(listOf(rows[1], rows[3], rows[4], rows[0], rows[2]), data.widgetRows(false, today, completedLast = true))
         assertSame(data, data.setWidgetChecked(false, today, "off:2027-01-01", true))
         assertSame(data, data.setWidgetChecked(false, today, "paused:2027-01-01", true))
     }
@@ -146,7 +146,8 @@ class WidgetRowsTest {
         assertSame(data, data.setWidgetChecked(false, today, key, false))
         val done = data.setWidgetChecked(false, today, key, true)
         val reset = data.copy(routines = listOf(weekly.copy(counts = mapOf("2026-12-21" to 1))))
-        assertEquals(reset.copy(checks = setOf(key)), done)
+        assertEquals(reset.copy(checks = setOf(key), routines = listOf(reset.routines.single().copy(
+            completedOn = mapOf("2026-12-28" to "2027-01-01")))), done)
         assertSame(done, done.setWidgetChecked(false, today, key, true))
         assertEquals(reset, done.setWidgetChecked(false, today, key, false))
     }

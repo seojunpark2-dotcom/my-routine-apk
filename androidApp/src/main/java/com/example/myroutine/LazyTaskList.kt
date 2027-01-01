@@ -24,10 +24,11 @@ import kotlin.math.abs
 // Keep the lifted card outside LazyColumn so the original row can scroll out of composition.
 private class TaskDrag(
     val date: LocalDate, val rows: List<Todo>, val from: Int,
-    item: LazyListItemInfo, private val list: LazyListState,
+    item: LazyListItemInfo, private val list: LazyListState, range: IntRange,
 ) {
-    private val first = item.index - from
-    private val last = first + rows.lastIndex
+    private val startIndex = item.index - from
+    private val first = startIndex + range.first
+    private val last = startIndex + range.last
     private val initial = item.offset + item.size / 2f
     private val half = item.size / 2f
     var dy by mutableFloatStateOf(0f)
@@ -36,7 +37,7 @@ private class TaskDrag(
         val nearest = list.layoutInfo.visibleItemsInfo.minByOrNull {
             abs(it.offset + it.size / 2f - initial - dy)
         }
-        ((nearest?.index ?: item.index) - first).coerceIn(rows.indices)
+        ((nearest?.index ?: item.index) - startIndex).coerceIn(range)
     }
 
     fun top(): Float {
@@ -73,9 +74,9 @@ internal fun LazyTaskList(
     val haptic = LocalHapticFeedback.current
     val edge = with(LocalDensity.current) { 64.dp.toPx() }
     var drag by remember { mutableStateOf<TaskDrag?>(null) }
-    fun move(rows: List<Todo>, from: Int, to: Int): Boolean {
-        if (from == to) return false
-        reorder(RowOrder(true, rows.map { it.id }, rows[from].id, rows[to].id))
+    fun move(rows: List<Todo>, range: IntRange, from: Int, to: Int): Boolean {
+        if (from == to || to !in range) return false
+        reorder(RowOrder(true, rows.slice(range).map { it.id }, rows[from].id, rows[to].id))
         return true
     }
     LaunchedEffect(drag) {
@@ -91,7 +92,8 @@ internal fun LazyTaskList(
     val gestures = Modifier.pointerInput(data, groups) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            if (down.position.x !in 16.dp.toPx()..(size.width - 76.dp.toPx())) return@awaitEachGesture
+            val inset = 16.dp.toPx()
+            if (down.position.x !in inset..(size.width - inset)) return@awaitEachGesture
             val hold = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
             val info = list.layoutInfo
             val y = hold.position.y - info.beforeContentPadding
@@ -100,13 +102,14 @@ internal fun LazyTaskList(
             val (date, rows) = groups.entries.find { group -> group.value.any { it.key == item.key } }
                 ?: return@awaitEachGesture
             val from = rows.indexOfFirst { it.key == item.key }
-            val active = TaskDrag(date, rows, from, item, list)
-            if (rows.size > 1) {
+            val range = orderRange(rows.size, rows.count { it.key !in data.checks }, from)
+            val active = TaskDrag(date, rows, from, item, list, range)
+            if (range.first != range.last) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 drag = active
             }
             try {
-                trackOrder(hold.id, { active.dy += it.y }) { move(rows, from, active.target) }
+                trackOrder(hold.id, { active.dy += it.y }) { move(rows, range, from, active.target) }
             } finally {
                 drag = null
             }
@@ -118,7 +121,9 @@ internal fun LazyTaskList(
             header()
             groups.forEach { (date, rows) ->
                 item(key = "date:$date") { dayHeader(date) }
+                val split = rows.count { it.key !in data.checks }
                 itemsIndexed(rows, key = { _, todo -> todo.key }) { index, todo ->
+                    val range = orderRange(rows.size, split, index)
                     val active = drag?.takeIf { it.date == date }
                     val motion = if (active == null) Modifier else {
                         val next = projectedSlot(index, active.from, active.target)
@@ -130,8 +135,8 @@ internal fun LazyTaskList(
                     }
                     Box(motion.semantics {
                         customActions = buildList {
-                            if (index > 0) add(CustomAccessibilityAction("앞으로 이동") { move(rows, index, index - 1) })
-                            if (index < rows.lastIndex) add(CustomAccessibilityAction("뒤로 이동") { move(rows, index, index + 1) })
+                            if (index > range.first) add(CustomAccessibilityAction("앞으로 이동") { move(rows, range, index, index - 1) })
+                            if (index < range.last) add(CustomAccessibilityAction("뒤로 이동") { move(rows, range, index, index + 1) })
                         }
                     }) { card(date, todo) }
                 }

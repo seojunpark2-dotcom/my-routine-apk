@@ -132,6 +132,6 @@ class ScheduleTest {
                 .put("dates", JSONObject("""{"v":$bad}""").get("v"))
             assertThrows(IllegalArgumentException::class.java) { decodeData(root.toString()) }
         }
-        assertThrows(IllegalArgumentException::class.java) { decodeData(JSONObject(encoded).put("schema", 3).toString()) }
+        assertThrows(IllegalArgumentException::class.java) { decodeData(JSONObject(encoded).put("schema", 4).toString()) }
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,13 +62,19 @@ internal val timelineLabels = linkedMapOf("active" to "진행 중", "upcoming" t
 @Composable
 internal fun timelineToday(): LocalDate {
     val settings = LocalSettings.current
-    return produceState(LocalDateTime.now().routineDate(settings), settings.dayEndMinutes) {
+    var today by remember(settings.dayEndMinutes) { mutableStateOf(LocalDateTime.now().routineDate(settings)) }
+    LifecycleResumeEffect(settings.dayEndMinutes) {
+        today = LocalDateTime.now().routineDate(settings)
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(settings.dayEndMinutes) {
         while (true) {
             val now = LocalDateTime.now()
-            value = now.routineDate(settings)
+            today = now.routineDate(settings)
             delay(60_000L - now.second * 1000L)
         }
-    }.value
+    }
+    return today
 }
 
 internal fun Routine.frequencyLabel(): String = when {
@@ -95,10 +102,12 @@ private fun Routine.legacyFrequencyLabel(): String = when (repeat) {
 }
 
 // One mark per recorded key. Flexible weekly/monthly keys represent a period, not every day in it.
-internal fun Routine.recordedDates(checks: Set<String>): Set<LocalDate> {
+internal fun Routine.recordedDates(checks: Set<String>, actualDay: Boolean = true): Set<LocalDate> {
     val first = LocalDate.parse(start)
     return checks.asSequence().filter { it.startsWith("$id:") }.mapNotNull {
-        runCatching { LocalDate.parse(it.substringAfterLast(':')) }.getOrNull()
+        val period = it.substringAfterLast(':')
+        val day = if (actualDay) completedOn[period] ?: period else period
+        runCatching { LocalDate.parse(day) }.getOrNull()
     }.map { if (it < first && completionKey(first) == "$id:$it") first else it }.toSet()
 }
 
@@ -133,7 +142,7 @@ internal fun TimelinePage(
     onChange: (Routine) -> Unit,
     onEdit: (Routine?) -> Unit,
     onDelete: (Routine) -> Unit,
-    onToggle: (String) -> Unit,
+    onToggle: (String, LocalDate) -> Unit,
     onTags: () -> Unit,
 ) {
     val today = timelineToday()

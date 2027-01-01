@@ -125,7 +125,7 @@ internal fun <T> OrderSection(
                 if (child == null || !child.isAttached) return@awaitEachGesture
                 Rect(parent.localPositionOf(child, Offset.Zero), child.size.toSize())
             }
-            val from = orderSource(slots, down.position, tasks, 40.dp.toPx(), slidingAtDown)
+            val from = orderSource(slots, down.position, slidingAtDown)
             if (from < 0) {
                 if (slidingAtDown) trackOrder(hold.id, {}, {})
                 return@awaitEachGesture

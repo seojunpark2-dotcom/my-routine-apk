@@ -67,17 +67,21 @@ import java.util.UUID
 private val homeDark @Composable get() = card.luminance() < .5f
 private val countInk @Composable get() = if (homeDark) Color(0xFF676C74) else muted
 private val selectedChip @Composable get() = if (homeDark) Color(0xFFFEFEFE) else ink
-private fun Routine.flexible(date: LocalDate) = forDate(date).mode == "any" && remainingDays(date) > 0
+private fun Routine.flexible(date: LocalDate) = occursOn(date) && forDate(date).mode == "any" && remainingDays(date) > 0
 
 internal fun LocalDate.weekStart(day: Int) = minusDays(Math.floorMod(dayOfWeek.value - day,7).toLong())
 
 internal fun RoutineData.fraction(date: LocalDate, today: LocalDate, includeTasks: Boolean): Float {
     if (date > today) return 0f
-    val daily = routines.filter { it.occursOn(date) && (it.forDate(date).mode != "any" || date == today) }
+    val daily = routines.mapNotNull { routine ->
+        val due = routine.listDue(date, today, checks) ?: return@mapNotNull null
+        val key = routine.completionKey(due)
+        if (date != today && routine.forDate(due).mode == "any" && key !in checks) null else key
+    }
     val tasks = if (includeTasks) tasksFor(date, today) else emptyList()
     val count = daily.size + tasks.size
     if (count == 0) return 0f
-    return (daily.count { it.completionKey(date) in checks } + tasks.count { it.key in checks }).toFloat()/count
+    return (daily.count { it in checks } + tasks.count { it.key in checks }).toFloat()/count
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -86,7 +90,7 @@ internal fun RoutineHome(
     data: RoutineData, date: LocalDate, today: LocalDate, tags: List<String>,
     select: (LocalDate)->Unit, addTodo: (Todo)->Unit, showTodo: (String)->Unit,
     addRoutine: ()->Unit, edit: (Routine)->Unit, delete: (Routine)->Unit,
-    change: (Routine)->Unit, toggle: (String)->Unit, checkTask: (Todo)->Unit, organize: (String)->Unit,
+    change: (Routine)->Unit, toggle: (String, LocalDate)->Unit, checkTask: (Todo)->Unit, organize: (String)->Unit,
     reorder: (RowOrder) -> Unit, widgetRequested: Boolean, widgetAdd: Boolean, onWidgetHandled: () -> Unit,
 ) {
     val settings = LocalSettings.current
@@ -101,8 +105,12 @@ internal fun RoutineHome(
     var goalOrigin by remember(date) { mutableStateOf(Offset.Unspecified) }
     val tasks = data.tasksFor(date, today).homeOrder(completedLast = true) { it.key in data.checks }
     val checkedTasks = tasks.count { it.key in data.checks }
-    val eligible = data.routines.filter { it.occursOn(date) }
-    fun done(r: Routine) = r.completionKey(date) in data.checks
+    val dueDates = remember(data, date, today) {
+        data.routines.mapNotNull { r -> r.listDue(date,today,data.checks)?.let { r.id to it } }.toMap()
+    }
+    val eligible = data.routines.filter { it.id in dueDates }
+    fun due(r: Routine) = dueDates.getValue(r.id)
+    fun done(r: Routine) = r.completionKey(due(r)) in data.checks
     val checked = eligible.count(::done)
     val prefix = if(date==today) "오늘의" else "${date.monthValue}월 ${date.dayOfMonth}일"
     val choices = linkedMapOf("" to "전체 ${eligible.size}", "#open" to "미완료 ${eligible.size-checked}", "#done" to "완료 ${checked}")
@@ -153,10 +161,11 @@ internal fun RoutineHome(
         scroll.scrollToItem(0)
     }
     fun complete(r:Routine, origin:Offset) {
-        if (!done(r) && r.forDate(date).goal>1) { goalOrigin=origin; goal=r.id; return }
-        feedback.record(r.completionKey(date),origin,r.tint,!done(r))
+        val key = r.completionKey(due(r))
+        if (!done(r) && r.forDate(due(r)).goal>1) { goalOrigin=origin; goal=r.id; return }
+        feedback.record(key,origin,r.tint,!done(r))
         if (!done(r) && r.quickNote) detail=r.id to 3
-        toggle(r.completionKey(date))
+        toggle(key, date)
     }
     Box(Modifier.fillMaxSize()) {
         Column {
@@ -224,10 +233,10 @@ internal fun RoutineHome(
                                 tiles = layout != 0, columns = cols) { pos, r ->
                                 if (layout == 0) {
                                     if(pos>0) HorizontalDivider(Modifier.padding(horizontal=16.dp),color=line)
-                                    CheckLine(r.title,done(r),r.tint,r.homeDeadline(date).ifBlank { clockText(r.forDate(date).time) },
+                                    CheckLine(r.title,done(r),r.tint,r.homeDeadline(date).ifBlank { clockText(r.forDate(due(r)).time) },
                                         { complete(r,it) },{options=r.id})
                                 } else {
-                                    RoutineTile(r,date,data.checks,layout,Modifier.fillMaxWidth(),{complete(r,it)},{options=r.id})
+                                    RoutineTile(r,date,due(r),data.checks,layout,Modifier.fillMaxWidth(),{complete(r,it)},{options=r.id})
                                 }
                             }
                         }
@@ -253,9 +262,10 @@ internal fun RoutineHome(
     detail?.let { (id,tab) -> data.routines.find { it.id==id }?.let { r ->
         RoutineDetail(r,data.checks,change,edit,delete,toggle,{detail=null},tab,date)
     } }
-    data.routines.find { it.id==goal }?.let { r ->
-        val day=r.completionKey(date).substringAfter(':')
-        val target = r.forDate(date).goal
+    eligible.find { it.id==goal }?.let { r ->
+        val key = r.completionKey(due(r))
+        val day=key.substringAfter(':')
+        val target = r.forDate(due(r)).goal
         val n=(r.counts[day] ?: 0).coerceIn(0,target-1)
         var count by remember(r.id) { mutableIntStateOf(n+1) }
         AlertDialog(onDismissRequest={goal=null},title={ Text(r.title) },text={
@@ -267,8 +277,8 @@ internal fun RoutineHome(
         },confirmButton={ TextButton(onClick={
             change(r.copy(counts=if(count==0 || count==target) r.counts-day else r.counts+(day to count)))
             if(count==target && !done(r)) {
-                feedback.record(r.completionKey(date),goalOrigin,r.tint,true)
-                toggle(r.completionKey(date))
+                feedback.record(key,goalOrigin,r.tint,true)
+                toggle(key, date)
                 if(r.quickNote) detail=r.id to 3
             }
             goal=null
@@ -462,13 +472,13 @@ private fun CheckLine(name:String,done:Boolean,tint:Color,badge:String,toggle:(O
 }
 
 @Composable
-private fun RoutineTile(r:Routine,date:LocalDate,checks:Set<String>,layout:Int,modifier:Modifier,
+private fun RoutineTile(r:Routine,date:LocalDate,due:LocalDate,checks:Set<String>,layout:Int,modifier:Modifier,
     action:(Offset)->Unit,more:()->Unit) {
-    val done=r.completionKey(date) in checks
+    val done=r.completionKey(due) in checks
     val color=if(done) Color.White else ink
     val secondary=if(done) Color.White.copy(.85f) else muted
     val bg=if(done) r.tint else card
-    val time=r.homeDeadline(date).ifBlank { clockText(r.forDate(date).time) }
+    val time=r.homeDeadline(date).ifBlank { clockText(r.forDate(due).time) }
     var origin by remember { mutableStateOf(Offset.Unspecified) }
     Box(modifier.clip(RoundedCornerShape(14.dp)).background(bg).onGloballyPositioned {
         origin=it.positionInRoot()+it.size.toSize().center
@@ -483,10 +493,11 @@ private fun RoutineTile(r:Routine,date:LocalDate,checks:Set<String>,layout:Int,m
             }
             if(layout==1) {
                 val monday=date.weekStart(LocalSettings.current.weekStart)
+                val recorded = remember(r, checks) { r.recordedDates(checks) }
                 Row(Modifier.padding(top=14.dp)) {
                     repeat(7) { n ->
                         val d=monday.plusDays(n.toLong())
-                        val yes=r.completionKey(d) in checks
+                        val yes=d in recorded
                         Text(if(yes)"✓" else "×",Modifier.width(22.dp),fontSize=17.sp,
                             color=if(yes) color else secondary.copy(alpha=.45f))
                     }

@@ -28,9 +28,8 @@ internal class OrderGesture(private val dragBy: (Offset) -> Unit, private val dr
     }
 }
 
-internal fun orderSource(
-    slots: List<Rect>, down: Offset, tasks: Boolean, moreWidth: Float, slidingAtDown: Boolean = false,
-): Int = if (slidingAtDown) -1 else slots.indexOfFirst { down in it && (!tasks || down.x <= it.right - moreWidth) }
+internal fun orderSource(slots: List<Rect>, down: Offset, slidingAtDown: Boolean = false): Int =
+    if (slidingAtDown) -1 else slots.indexOfFirst { down in it }
 
 internal fun orderRange(size: Int, split: Int, from: Int) =
     if (from < split) 0 until split else split until size

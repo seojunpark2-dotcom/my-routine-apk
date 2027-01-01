@@ -51,7 +51,7 @@ internal fun RoutineDetail(
     onChange: (Routine) -> Unit,
     onEdit: (Routine) -> Unit,
     onDelete: (Routine) -> Unit,
-    onToggle: (String) -> Unit,
+    onToggle: (String, LocalDate) -> Unit,
     onDismiss: () -> Unit,
     initialTab: Int = 0,
     initialDate: LocalDate? = null,
@@ -257,6 +257,9 @@ private fun RoutineInformation(
     }
 }
 
+internal fun Routine.completedUnits(checks: Set<String>, start: LocalDate, until: LocalDate) =
+    recordedDates(checks, actualDay = false).filter { it in start..until }.sumOf { forDate(it).goal.toLong() }
+
 @Composable
 private fun RoutineProgress(routine: Routine, today: LocalDate, checks: Set<String>, dates: Set<LocalDate>) {
     val start = LocalDate.parse(routine.start)
@@ -317,7 +320,7 @@ private fun RoutineProgress(routine: Routine, today: LocalDate, checks: Set<Stri
         }
         if (routine.goal > 1 || routine.additional.any { it.goal > 1 }) {
             val marked = if (routine.additional.isEmpty()) result.done.toLong() * routine.goal
-                else dates.filter { it in start..until }.sumOf { routine.forDate(it).goal.toLong() }
+                else routine.completedUnits(checks, start, until)
             val units = marked + routine.counts.filterKeys {
                 val date = runCatching { LocalDate.parse(it) }.getOrNull()
                 date != null && (date in start..until || date < start && routine.completionKey(start) == "${routine.id}:$date") &&
@@ -344,7 +347,7 @@ private fun RoutineRecords(
     checks: Set<String>,
     dates: Set<LocalDate>,
     onChange: (Routine) -> Unit,
-    onToggle: (String) -> Unit,
+    onToggle: (String, LocalDate) -> Unit,
 ) {
     val weekStart = LocalSettings.current.weekStart
     var diary by rememberSaveable { mutableStateOf(false) }
@@ -428,19 +431,20 @@ private fun RoutineRecords(
     })
     selected?.let { date ->
         val key = date.toString()
-        val completion = routine.completionKey(date)
+        val due = routine.lastDue(date) ?: date
+        val completion = routine.completionKey(due)
         val period = completion.substringAfter(':')
         val done = completion in checks
         val previousNote = routine.notes[key].orEmpty()
         var note by rememberSaveable(key) { mutableStateOf(previousNote) }
-        val target = routine.forDate(date).goal
+        val target = routine.forDate(due).goal
         val previous = if (done) target else (routine.counts[period] ?: 0).coerceIn(0, target - 1)
         var count by rememberSaveable(key) { mutableIntStateOf(previous) }
         AlertDialog(onDismissRequest = { selected = null }, containerColor = card,
             title = { Text("${date.monthValue}월 ${date.dayOfMonth}일 기록", color = ink, fontSize = 19.sp) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (date <= today && (routine.occursOn(date) || done)) {
+                    if (date <= today && (routine.listDue(date, today, checks) != null || done && date in dates)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("완료", Modifier.weight(1f), color = ink)
                             if (target > 1) {
@@ -462,7 +466,7 @@ private fun RoutineRecords(
                     else -> routine.counts + (period to count)
                 }
                 if (notes != routine.notes || counts != routine.counts) onChange(routine.copy(notes = notes, counts = counts))
-                if (count != previous && done != (count == target)) onToggle(completion)
+                if (count != previous && done != (count == target)) onToggle(completion, date)
                 selected = null
             }) { Text("저장") } },
             dismissButton = { TextButton(onClick = { selected = null }) { Text("취소") } })

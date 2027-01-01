@@ -232,6 +232,12 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(today) {
             if (selected == previous) selected = today
             previous = today
+            refreshWidgets(data())
+        }
+        LaunchedEffect(today, snapshot.todos, snapshot.checks) {
+            val current = data()
+            val retained = current.withoutExpiredTodos(today)
+            if (retained !== current) applyData(retained)
         }
         val tags = (extras + routines.map { it.tag }).filter { it.isNotBlank() }.distinct()
         fun change(item: Routine) {
@@ -257,16 +263,12 @@ class MainActivity : ComponentActivity() {
                                     save()
                                 }
                             }, { detailId=it }, { edit(null) }, ::edit, { removing=it },
-                            ::change, ::toggle, { task ->
-                                if (task.key !in completed && task.date != selected.toString()) {
-                                    replaceTodo(task.completedOn(selected),persist=false)
-                                }
-                                toggle(task.key)
-                            }, { sheet=it }, ::reorder, widgetRequested = openWidget && selected == today,
+                            ::change, ::toggleRoutine, { task -> toggleTodo(task, today) },
+                            { sheet=it }, ::reorder, widgetRequested = openWidget && selected == today,
                             widgetAdd = widgetAction == WidgetAction.ADD_TODO,
                             onWidgetHandled = { widgetAction = null })
                         1 -> TodoListScreen(snapshot, today, ::reorder) { detailId = it }
-                        2 -> TimelinePage(snapshot.routines,snapshot.checks,::change,::edit,{ removing=it },::toggle,{ sheet="tags" })
+                        2 -> TimelinePage(snapshot.routines,snapshot.checks,::change,::edit,{ removing=it },::toggleRoutine,{ sheet="tags" })
                         else -> ProfilePage(snapshot,::acceptSync,{ sheet="import" },settings,onSettings,{ sheet="sort" })
                     }
                 }
@@ -348,7 +350,7 @@ class MainActivity : ComponentActivity() {
                 onDismiss = { onDismiss() },
                 onChange = { replaceTodo(it) },
                 onMove = { date ->
-                    replaceTodo(todo.copy(date = date.toString(), dateAssigned = true))
+                    applyData(data().moveTodo(todo, date))
                     onDismiss()
                 },
                 onDelete = {
@@ -364,22 +366,18 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun TodoListScreen(snapshot: RoutineData, today: LocalDate, reorder: (RowOrder) -> Unit,
                                           showTodo: (String) -> Unit) {
-        val groups = snapshot.incompleteGroups(today)
+        val groups = snapshot.todoGroups(today)
         LazyTaskList(groups, snapshot, reorder, header = {
             item { Text("할일목록", color = ink, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
-            if (groups.isEmpty()) item { Text("미완료 할 일이 없어요", color = Color.Gray) }
+            if (groups.isEmpty()) item { Text("할 일이 없어요", color = Color.Gray) }
         }, dayHeader = { date ->
             val day = "${date.monthValue}월 ${date.dayOfMonth}일 (${days[date.dayOfWeek.value - 1]})"
             Text(if (date == today) "오늘 · $day" else "${date.year}년 $day",
                 color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        }) { date, todo ->
+        }) { _, todo ->
             SectionCard {
-                ChecklistRow(todo.title, false, accent, {
-                    if (todo.date != date.toString()) {
-                        replaceTodo(todo.completedOn(date), persist = false)
-                    }
-                    toggle(todo.key)
-                }, "할 일 상세", clockText(todo.time)) { showTodo(todo.id) }
+                ChecklistRow(todo.title, todo.key in snapshot.checks, accent, { toggleTodo(todo, today) },
+                    "할 일 상세", clockText(todo.time)) { showTodo(todo.id) }
             }
         }
     }
@@ -393,8 +391,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun toggle(key: String) {
-        if (!completed.remove(key)) completed.add(key)
+    private fun toggleRoutine(key: String, day: LocalDate) {
+        applyData(data().setRoutineChecked(key, day, key !in completed))
+    }
+
+    private fun toggleTodo(todo: Todo, today: LocalDate) {
+        if (todo !in todos) return
+        if (!completed.remove(todo.key)) {
+            replaceTodo(todo.completedOn(today), persist = false)
+            completed.add(todo.key)
+        }
         save()
     }
 
